@@ -1,0 +1,18 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+*firebase-adminsdk*.json
+firebasekey.json
+.vercel
+coverage
+
+# documentacao interna de trabalho (fica fora do repositorio publico)
+.specs/
+
+# configuracao local de ferramentas de IA
+.claude/
+.openclaude/
+CLAUDE.local.md
+AGENTS.local.md

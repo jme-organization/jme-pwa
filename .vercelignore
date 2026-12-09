@@ -1,0 +1,16 @@
+# O que nunca pode subir pra Vercel (credenciais e arquivos locais).
+#
+# O painel nunca usa firebase-admin: ele fala com o backend por HTTP. Nenhum
+# arquivo de credencial tem motivo pra existir aqui.
+*firebase-adminsdk*.json
+firebasekey.json
+*.pem
+*.key
+.env
+.env.*
+!.env.example
+
+# Nao ha por que enviar isso num deploy: a Vercel instala e builda por conta.
+node_modules/
+.git/
+docs/
