@@ -206,10 +206,13 @@ export function ehAtalhoBusca(e) {
 
 // Telas que filtram por POP (vieram do Cockpit): o seletor aparece em cima
 // delas. /painel so por igualdade: equipe, cadastro e reajuste nao leem o POP.
+// A fila de ocorrencias (E1) filtra pelo POP no servidor (`?pop=`); a configuracao dela nao.
 const ROTAS_COM_POP = ['/painel/clientes', '/painel/rede'];
+const ROTAS_COM_POP_EXATAS = ['/painel/atendimento'];
 // A Rede virou tela unica (08/12/2026): o seletor vale nela inteira (a lista da
 // OLT avisa quando ainda nao separa por POP).
 export const temPop = (pathname) => {
   return pathname === '/painel'
+    || ROTAS_COM_POP_EXATAS.includes(pathname)
     || ROTAS_COM_POP.some(r => pathname === r || pathname.startsWith(`${r}/`));
 };

@@ -97,6 +97,9 @@ export const PERM_DA_ROTA = {
   '/painel/cadastro': ['clientes.ver', 'atendimento.ver'],
   // Lista negra, vencimentos e fidelidades ofertados (fatia A5).
   '/painel/cadastro/config': 'plano.editar',
+  // Fila de ocorrencias (fatia E1); os cadastros dela sao so de acesso total.
+  '/painel/atendimento': 'ocorrencia.ver',
+  '/painel/atendimento/config': 'atendimento.configurar',
   '/conversas': 'atendimento.ver',
   '/qr': 'bot.configurar',
   '/chamados': 'atendimento.ver',
