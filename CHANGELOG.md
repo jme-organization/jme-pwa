@@ -5,6 +5,10 @@ Todas as mudanças relevantes deste projeto. Formato baseado em
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Ocorrências (fatia E1 do atendimento)**: fila em `/painel/atendimento` paginada no servidor, com filtro por estado, responsável, setor, prioridade e atrasadas, e gaveta da ocorrência com linha do tempo, comentário, atender/aguardar/encerrar/cancelar, responsável e classificação; "Abrir ocorrência" na fila, na nova aba Atendimento da ficha e na conversa (origem WhatsApp, no lugar do "Virar chamado"); cadastros do atendimento em `/painel/atendimento/config`. Tudo some com o atendimento novo desligado no servidor (#6)
+
 ## [1.19.0] - 2026-12-08
 
 ### Alterado
