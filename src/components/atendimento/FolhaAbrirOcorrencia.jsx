@@ -130,7 +130,8 @@ export function FolhaAbrirOcorrencia({ config, vinculo = {}, inicial = {}, alvo 
 
   const mudar = (campo, valor) => {
     setForm((f) => ({ ...f, [campo]: valor }));
-    setErros((e) => (e[campo] ? { ...e, [campo]: undefined } : e));
+    // Trocar o tipo muda o setor padrao: o erro do setor e do tipo anterior.
+    setErros((e) => (e[campo] || (campo === 'tipo' && e.setor) ? { ...e, [campo]: undefined, ...(campo === 'tipo' ? { setor: undefined } : {}) } : e));
     setErro(null);
   };
   const marcarTag = (id) => mudar('classificacoes', form.classificacoes.includes(id) ? form.classificacoes.filter((t) => t !== id) : [...form.classificacoes, id]);
@@ -152,7 +153,7 @@ export function FolhaAbrirOcorrencia({ config, vinculo = {}, inicial = {}, alvo 
   const enviar = async (e) => {
     e.preventDefault();
     if (enviando) return;
-    const achados = errosAbrir(form, vinculo);
+    const achados = errosAbrir(form, vinculo, config);
     setErros(achados);
     if (Object.keys(achados).length) {
       const campo = Object.keys(achados)[0];
@@ -249,9 +250,9 @@ export function FolhaAbrirOcorrencia({ config, vinculo = {}, inicial = {}, alvo 
               {PRIORIDADES.map((p) => <option key={p} value={p}>{rotuloPrioridade(p)}</option>)}
             </select>
           </Campo>
-          <Campo id="atd-abrir-setor" rotulo="Setor">
-            <select id="atd-abrir-setor" className="entrada" value={form.setor} onChange={(e) => mudar('setor', e.target.value)}>
-              <option value="">{form.tipo && padrao.setor ? `Padrão do tipo (${nomeDe(config?.setores, padrao.setor)})` : 'Padrão do tipo'}</option>
+          <Campo id="atd-abrir-setor" rotulo="Setor" erro={erros.setor}>
+            <select id="atd-abrir-setor" className={`entrada ${erros.setor ? 'entrada--erro' : ''}`} value={form.setor} onChange={(e) => mudar('setor', e.target.value)} {...ariaErro('setor')}>
+              <option value="">{!form.tipo ? 'Padrão do tipo' : padrao.setor ? `Padrão do tipo (${nomeDe(config?.setores, padrao.setor)})` : 'Escolha… (o tipo não tem padrão)'}</option>
               {setores.map((s) => <option key={s.id} value={s.id}>{s.nome}</option>)}
             </select>
           </Campo>

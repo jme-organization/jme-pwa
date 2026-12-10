@@ -5,7 +5,7 @@ import {
   urlFila, juntarOcorrencias, juntarReleitura, trocarOcorrencia, fmtDuracao, fmtQuando, estadoPrazo, faixaPrazo,
   quemLigou, linkFicha, linkOcorrencia, responsaveisPossiveis, descreverEvento, corpoAbrir, errosAbrir, padraoDoTipo,
   telefoneDaConversa, textoErroAtd, pedeReler, atendimentoIndisponivel, idDoNome, itensParaSalvar, problemaLista,
-  lerSla, fmtHoras, PERTO_MS, RESP_EU, LIMITE_FILA,
+  lerSla, fmtHoras, PERTO_MS, RESP_EU, LIMITE_FILA, origemDaConversa,
 } from './atendimento';
 
 const H = 60 * 60 * 1000;
@@ -323,6 +323,22 @@ describe('abrir', () => {
     expect(errosAbrir({ tipo: 't', descricao: 'd', contato_telefone: '123' }, { contrato_id: '1' })).toEqual({ contato_telefone: expect.any(String) });
     expect(errosAbrir({ tipo: 't', descricao: 'd', contato_telefone: '81900000000' })).toEqual({});
     expect(errosAbrir({ tipo: 't', descricao: 'd', contato_nome: 'Fulano' })).toEqual({});
+  });
+
+  it('errosAbrir com o cadastro: tipo sem setor padrao exige o setor', () => {
+    const cfg = { tipos: [...CFG.tipos, { id: 'outro', nome: 'Outro', ativo: true, setor_padrao: null }] };
+    const base = { descricao: 'd', contato_nome: 'Fulano' };
+    expect(errosAbrir({ ...base, tipo: 'outro' }, {}, cfg)).toEqual({ setor: expect.stringMatching(/escolha o setor/) });
+    expect(errosAbrir({ ...base, tipo: 'outro', setor: 'suporte' }, {}, cfg)).toEqual({});
+    expect(errosAbrir({ ...base, tipo: 'sem_conexao' }, {}, cfg)).toEqual({});
+    expect(errosAbrir({ ...base, tipo: 'outro' })).toEqual({});
+  });
+
+  it('origemDaConversa: whatsapp so se estiver ativa no cadastro', () => {
+    expect(origemDaConversa({ origens: [{ id: 'whatsapp', ativo: true }] })).toBe('whatsapp');
+    expect(origemDaConversa({ origens: [{ id: 'whatsapp', ativo: false }] })).toBe('');
+    expect(origemDaConversa({ origens: [{ id: 'telefone' }] })).toBe('');
+    expect(origemDaConversa(null)).toBe('');
   });
 
   it('telefoneDaConversa: so numero com cara de telefone', () => {

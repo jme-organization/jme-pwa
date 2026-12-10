@@ -336,11 +336,16 @@ export function corpoAbrir(form, vinculo = {}, chave) {
   return corpo;
 }
 
-/** Erros do formulario de abrir antes de mandar: { campo: frase }. */
-export function errosAbrir(form, vinculo = {}) {
+/**
+ * Erros do formulario de abrir antes de mandar: { campo: frase }. Com `cfg`,
+ * confere tambem o setor: tipo sem setor padrao e setor em "Padrão do tipo"
+ * daria 400 `cadastro_invalido` no servidor.
+ */
+export function errosAbrir(form, vinculo = {}, cfg = null) {
   const f = form || {};
   const e = {};
   if (!f.tipo) e.tipo = 'Escolha o tipo.';
+  else if (cfg && !f.setor && !padraoDoTipo(cfg, f.tipo).setor) e.setor = 'Este tipo não tem setor padrão: escolha o setor.';
   if (!String(f.descricao || '').trim()) e.descricao = 'Escreva o que o cliente relatou.';
   const tel = String(f.contato_telefone || '').replace(/\D/g, '');
   if (tel && (tel.length < 10 || tel.length > 13)) e.contato_telefone = 'DDD + número (10 a 13 dígitos).';
@@ -353,6 +358,16 @@ export function errosAbrir(form, vinculo = {}) {
 export function padraoDoTipo(cfg, tipoId) {
   const t = (cfg?.tipos || []).find((x) => x.id === tipoId);
   return { setor: t?.setor_padrao || '', prioridade: t?.prioridade_padrao || 'normal' };
+}
+
+/**
+ * Origem de uma ocorrencia aberta pela conversa: 'whatsapp' se o cadastro a
+ * oferece (ativa); desativada, nenhuma — a folha pergunta "Por onde chegou",
+ * em vez de mandar uma origem que o servidor recusa (400 cadastro_invalido).
+ */
+export function origemDaConversa(cfg) {
+  const ok = (Array.isArray(cfg?.origens) ? cfg.origens : []).some((o) => o?.id === ORIGEM_WHATSAPP && o.ativo !== false);
+  return ok ? ORIGEM_WHATSAPP : '';
 }
 
 /**
