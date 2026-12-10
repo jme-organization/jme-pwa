@@ -20,6 +20,7 @@ const LEITURAS = {
 vi.mock('../hooks/useSSEData', () => ({
   useSSEData: (url) => LEITURAS[url],
   useAoMudarRecurso: () => {},
+  aoReconectarSse: () => () => {},
 }));
 
 let permissoes = null;
@@ -71,6 +72,36 @@ describe('conversa e o atendimento novo', () => {
     servir(() => Promise.resolve(CONFIG));
     await abrirConversa();
     expect(await screen.findByRole('button', { name: /Virar chamado/ })).toBeTruthy();
+  });
+
+  it('estado ainda carregando ou com erro: nenhum dos dois botoes', async () => {
+    servir(() => new Promise(() => {}));
+    await abrirConversa();
+    expect(screen.queryByRole('button', { name: /Virar chamado/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Abrir ocorrência/ })).toBeNull();
+    cleanup();
+    esquecerConfigAtendimento();
+    servir(() => Promise.reject(erroHttp(500)));
+    await abrirConversa();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.queryByRole('button', { name: /Virar chamado/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Abrir ocorrência/ })).toBeNull();
+  });
+
+  it('origem whatsapp desativada no cadastro: abre sem origem (a folha pergunta)', async () => {
+    servir(() => Promise.resolve({ ...CONFIG, origens: [{ id: 'whatsapp', nome: 'WhatsApp', ativo: false }, { id: 'telefone', nome: 'Telefone', ativo: true }] }));
+    postMock.mockResolvedValue({ ok: true, ocorrencia: { id: 'o1', protocolo: '2026-000001' } });
+    await abrirConversa();
+    fireEvent.click(await screen.findByRole('button', { name: /Abrir ocorrência/ }));
+    const folha = await screen.findByRole('dialog', { name: 'Abrir ocorrência' });
+    expect(within(folha).getByLabelText('Por onde chegou')).toBeTruthy();
+    fireEvent.change(within(folha).getByLabelText('Tipo'), { target: { value: 'sem_conexao' } });
+    fireEvent.change(within(folha).getByLabelText('O que o cliente relatou'), { target: { value: 'Sem sinal' } });
+    fireEvent.click(within(folha).getByRole('button', { name: 'Abrir ocorrência' }));
+    await screen.findByTestId('protocolo');
+    const [, corpo] = postMock.mock.calls.find(([u]) => u === '/api/atendimento/ocorrencias');
+    expect(corpo.origem).toBeUndefined();
+    expect(corpo.conversa_numero).toBe('5581900000001');
   });
 
   it('fatia ligada: abre ocorrencia com origem whatsapp e o protocolo aparece', async () => {
