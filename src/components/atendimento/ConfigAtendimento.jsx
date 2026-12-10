@@ -9,7 +9,7 @@
 import React, { useState } from 'react';
 import { api } from '../../api/client';
 import { avisar } from '../../utils/toast';
-import { esquecerConfigAtendimento } from '../../hooks/useAtendimentoEstado';
+import { configAtendimentoMudou } from '../../hooks/useAtendimentoEstado';
 import {
   PRIORIDADES, fmtHoras, idDoNome, itensParaSalvar, lerSla, problemaLista, rotuloPrioridade, textoErroAtd,
 } from '../../utils/atendimento';
@@ -28,19 +28,19 @@ function Mensagem({ msg }) {
   return <div className={`aviso aviso-${msg.tom} mb-2`} role="status"><span className="aviso-corpo">{msg.texto}</span></div>;
 }
 
-async function salvar(tipo, corpo, { setMsg, setSalvando, onSalvo }) {
+// Gravou (ou alguem gravou antes): todo hook montado relê — menu, fila, folhas abertas
+// em outra parte do painel — e o rascunho daqui remonta da versao nova.
+async function salvar(tipo, corpo, { setMsg, setSalvando }) {
   setSalvando(true);
   setMsg(null);
   try {
     await api.put(`/api/atendimento/config/${tipo}`, corpo, TIMEOUT_MS);
-    esquecerConfigAtendimento();
     avisar('Cadastro salvo');
-    onSalvo();
+    configAtendimentoMudou();
   } catch (e) {
     if (e?.status === 409 && e?.corpo?.codigo === 'versao') {
-      esquecerConfigAtendimento();
       setMsg({ tom: 'alerta', texto: 'Alguém mudou este cadastro agora. Recarreguei: confira e refaça a mudança.' });
-      onSalvo();
+      configAtendimentoMudou();
     } else {
       setMsg({ tom: 'erro', texto: textoErroAtd(e) });
     }
@@ -49,7 +49,7 @@ async function salvar(tipo, corpo, { setMsg, setSalvando, onSalvo }) {
   }
 }
 
-function EditarLista({ tipo, config, onSalvo, msg, setMsg }) {
+function EditarLista({ tipo, config, msg, setMsg }) {
   const original = Array.isArray(config?.[tipo]) ? config[tipo] : [];
   const idsOriginais = new Set(original.map((x) => x.id));
   const [itens, setItens] = useState(() => original.map((x) => ({ ...x })));
@@ -68,7 +68,7 @@ function EditarLista({ tipo, config, onSalvo, msg, setMsg }) {
     setItens((l) => [...l, item]);
     setNovo('');
   };
-  const enviar = () => salvar(tipo, { versao: Number(config?.versoes?.[tipo] ?? 0), itens: itensParaSalvar(tipo, itens) }, { setMsg, setSalvando, onSalvo });
+  const enviar = () => salvar(tipo, { versao: Number(config?.versoes?.[tipo] ?? 0), itens: itensParaSalvar(tipo, itens) }, { setMsg, setSalvando });
 
   return (
     <div {...(mudou ? { 'data-edicao-aberta': '' } : {})}>
@@ -131,7 +131,7 @@ function EditarLista({ tipo, config, onSalvo, msg, setMsg }) {
   );
 }
 
-function EditarSla({ config, onSalvo, msg, setMsg }) {
+function EditarSla({ config, msg, setMsg }) {
   const original = config?.sla || {};
   const [horas, setHoras] = useState(() => Object.fromEntries(PRIORIDADES.map((p) => [p, String(original[p] ?? '')])));
   const [salvando, setSalvando] = useState(false);
@@ -154,7 +154,7 @@ function EditarSla({ config, onSalvo, msg, setMsg }) {
       <div className="mt-2"><Mensagem msg={msg} /></div>
       <div className="ed-pe">
         <button type="button" className="btn btn-primario ed-btn" disabled={!mudou || Boolean(lido.erro) || salvando}
-          onClick={() => salvar('sla', { versao: Number(config?.versoes?.sla ?? 0), valores: lido.valores }, { setMsg, setSalvando, onSalvo })}>
+          onClick={() => salvar('sla', { versao: Number(config?.versoes?.sla ?? 0), valores: lido.valores }, { setMsg, setSalvando })}>
           {salvando ? 'Salvando…' : 'Salvar prazos'}
         </button>
       </div>
@@ -162,7 +162,7 @@ function EditarSla({ config, onSalvo, msg, setMsg }) {
   );
 }
 
-export function ConfigAtendimento({ config, cadastro, onSalvo }) {
+export function ConfigAtendimento({ config, cadastro }) {
   // Rascunho nasce da versao lida: gravou (ou alguem gravou), recomeca do que o servidor tem.
   const chave = `${cadastro}-${config?.versoes?.[cadastro] ?? 0}`;
   // A mensagem mora aqui: o 409 relê a config e o rascunho remonta, a frase fica.
@@ -172,8 +172,8 @@ export function ConfigAtendimento({ config, cadastro, onSalvo }) {
   return (
     <section className="card card-pad a5-cfg" aria-label="Cadastros do atendimento">
       {cadastro === 'sla'
-        ? <EditarSla key={chave} config={config} onSalvo={onSalvo} msg={msg} setMsg={setMsg} />
-        : <EditarLista key={chave} tipo={cadastro} config={config} onSalvo={onSalvo} msg={msg} setMsg={setMsg} />}
+        ? <EditarSla key={chave} config={config} msg={msg} setMsg={setMsg} />
+        : <EditarLista key={chave} tipo={cadastro} config={config} msg={msg} setMsg={setMsg} />}
     </section>
   );
 }

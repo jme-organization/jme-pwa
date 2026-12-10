@@ -22,6 +22,7 @@ let _delay = DELAY_INICIAL;
 let _jaAbriu = false;            // true depois da 1a abertura: as proximas sao reconexao
 const _porRecurso = new Map();   // recurso -> Set<callback>
 const _deStatus = new Set();     // callback(status)
+const _aoReconectar = new Set(); // callback() — so ouve, nao abre conexao
 
 // Ticket do SSE (Fase C do backend). Com SSE_PUBLICO=false o stream so abre com
 // `?t=<ticket>`: o EventSource nao manda header Authorization, entao o token
@@ -79,6 +80,7 @@ function abrir(url) {
       const unicos = new Set();
       _porRecurso.forEach(cbs => cbs.forEach(cb => unicos.add(cb)));
       unicos.forEach(cb => { try { cb(); } catch (_) { /* uma tela nao derruba as outras */ } });
+      _aoReconectar.forEach(cb => { try { cb(); } catch { /* idem */ } });
     }
     _jaAbriu = true;
   });
@@ -164,6 +166,13 @@ export function useStatusBot() {
   }, []);
 
   return status;
+}
+
+// Avisa quando o stream volta depois de cair (o servidor estava fora). Nao
+// conta como assinante: nao abre conexao sozinho, so pega carona na que existe.
+export function aoReconectarSse(cb) {
+  _aoReconectar.add(cb);
+  return () => { _aoReconectar.delete(cb); };
 }
 
 // "O recurso X mudou": chama `aoMudar` com debounce (trailing, com teto

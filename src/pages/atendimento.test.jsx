@@ -1,7 +1,7 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Outlet, Route, Routes } from 'react-router-dom';
 
 const getMock = vi.fn();
 const postMock = vi.fn();
@@ -10,7 +10,7 @@ vi.mock('../api/client', () => ({
   getToken: () => 'tk',
 }));
 // Sem EventSource no jsdom: o aviso do SSE nao entra nestes testes.
-vi.mock('../hooks/useSSEData', () => ({ useAoMudarRecurso: () => {} }));
+vi.mock('../hooks/useSSEData', () => ({ useAoMudarRecurso: () => {}, aoReconectarSse: () => () => {} }));
 
 let permissoes = null; // null = pode tudo
 let eu = { id: 'ana', nome: 'Ana' };
@@ -58,11 +58,14 @@ function servir(extra = {}) {
 const pedidosDaFila = () => getMock.mock.calls.map(([u]) => u).filter((u) => u.startsWith('/api/atendimento/ocorrencias?'));
 const query = (u) => Object.fromEntries(new URL(`http://x${u}`).searchParams);
 
-const desenhar = (url = '/painel/atendimento') => render(
+// `pop` = o seletor do topo (a casca passa pelo Outlet).
+const desenhar = (url = '/painel/atendimento', { pop = 'Todos' } = {}) => render(
   <MemoryRouter initialEntries={[url]}>
     <Routes>
-      <Route path="/painel/atendimento" element={<PageAtendimento />} />
-      <Route path="/painel/atendimento/config" element={<PageAtendimentoConfig />} />
+      <Route element={<Outlet context={{ pop }} />}>
+        <Route path="/painel/atendimento" element={<PageAtendimento />} />
+        <Route path="/painel/atendimento/config" element={<PageAtendimentoConfig />} />
+      </Route>
     </Routes>
   </MemoryRouter>,
 );
@@ -105,6 +108,12 @@ describe('backend com a fatia desligada', () => {
 });
 
 describe('sem permissao', () => {
+  it('backend antigo com a porta de permissoes (403 sem permissao nomeada): desligado, nao acesso negado', async () => {
+    servir({ '/api/atendimento/config': () => Promise.reject(erroHttp(403, { codigo: 'sem_permissao' })) });
+    desenhar();
+    expect(await screen.findByText('O atendimento novo ainda não está ligado.')).toBeTruthy();
+  });
+
   it('sem ocorrencia.ver: aviso de acesso negado, nunca tela em branco', async () => {
     permissoes = ['clientes.ver'];
     servir();
@@ -113,8 +122,8 @@ describe('sem permissao', () => {
     expect(pedidosDaFila()).toHaveLength(0);
   });
 
-  it('403 na config tambem e acesso negado', async () => {
-    servir({ '/api/atendimento/config': () => Promise.reject(erroHttp(403, { codigo: 'sem_permissao' })) });
+  it('403 na config (rota que existe) tambem e acesso negado', async () => {
+    servir({ '/api/atendimento/config': () => Promise.reject(erroHttp(403, { codigo: 'precisa_permissao', permissao: 'ocorrencia.ver' })) });
     desenhar();
     expect(await screen.findByText('A fila de ocorrências não está no seu acesso.')).toBeTruthy();
   });
@@ -171,6 +180,17 @@ describe('fila', () => {
     expect(screen.queryAllByText('Da aba velha')).toHaveLength(0);
   });
 
+  it('POP do topo vai como o seletor diz (JME); a ocorrencia mostra o nome do SGP (JME-PE)', async () => {
+    servir({
+      '/api/atendimento/ocorrencias': () => Promise.resolve({ ok: true, itens: [oc('o1', { pop_id: '7', pop: 'JME-PE' })], proximo: null }),
+      '/api/atendimento/ocorrencias/*': () => Promise.resolve({ ok: true, ocorrencia: oc('o1', { pop_id: '7', pop: 'JME-PE' }), eventos: [] }),
+    });
+    desenhar('/painel/atendimento?oc=o1', { pop: 'JME' });
+    const gaveta = await screen.findByRole('dialog', { name: 'Ocorrência 2026-000001' });
+    expect(query(pedidosDaFila()[0])).toMatchObject({ pop: 'JME' });
+    expect(within(gaveta).getByText('JME-PE')).toBeTruthy();
+  });
+
   it('fila vazia: estado vazio do DESIGN.md', async () => {
     servir({ '/api/atendimento/ocorrencias': () => Promise.resolve({ ok: true, itens: [], proximo: null }) });
     desenhar();
@@ -195,6 +215,23 @@ describe('fila', () => {
     falhar = false;
     fireEvent.click(screen.getByRole('button', { name: 'Tentar de novo' }));
     expect(await screen.findByRole('table')).toBeTruthy();
+  });
+});
+
+describe('configuracao', () => {
+  it('trocar de aba com rascunho pergunta antes; salvar faz a config ser relida', async () => {
+    servir();
+    const confirmar = vi.spyOn(window, 'confirm');
+    desenhar('/painel/atendimento/config');
+    fireEvent.change(await screen.findByLabelText('Nome'), { target: { value: 'Suporte técnico' } });
+    confirmar.mockReturnValueOnce(false);
+    fireEvent.click(screen.getByRole('tab', { name: 'Tipos' }));
+    expect(confirmar).toHaveBeenCalledTimes(1);
+    expect(screen.getByLabelText('Nome').value).toBe('Suporte técnico');
+    confirmar.mockReturnValueOnce(true);
+    fireEvent.click(screen.getByRole('tab', { name: 'Tipos' }));
+    expect(await screen.findByLabelText('Setor padrão')).toBeTruthy();
+    confirmar.mockRestore();
   });
 });
 
