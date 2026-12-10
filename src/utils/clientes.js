@@ -37,6 +37,8 @@ export const ABAS_FICHA = [
   { valor: 'conexao', rotulo: 'Conexão' },
   { valor: 'onu', rotulo: 'ONU' },
   { valor: 'financeiro', rotulo: 'Financeiro' },
+  // Ocorrencias do contrato (fatia E1): so com o atendimento novo ligado e `ocorrencia.ver`.
+  { valor: 'atendimento', rotulo: 'Atendimento' },
   // So aparece para quem le a auditoria (FichaCliente filtra pelo perfil).
   { valor: 'historico', rotulo: 'Histórico' },
 ];
