@@ -142,19 +142,23 @@ export function AcoesOcorrencia({ oc, config, eu, pessoas, escrever, ocupado }) 
   const [folha, setFolha] = useState(null); // 'encerrada' | 'cancelada' | 'classificar'
   const [escolhido, setEscolhido] = useState('');
   const [erroFolha, setErroFolha] = useState('');
+  // A folha (encerrar, cancelar, classificar) guarda a versao de QUANDO abriu:
+  // o SSE pode reler a ocorrencia por baixo enquanto a pessoa digita, e mandar a
+  // versao nova gravaria por cima do que ela nao viu. Assim vem o 409 e a gaveta avisa.
+  const [versaoFolha, setVersaoFolha] = useState(null);
   const versao = oc.versao;
 
-  const abrirFolha = (f) => { setErroFolha(''); setFolha(f); };
+  const abrirFolha = (f) => { setErroFolha(''); setVersaoFolha(oc.versao); setFolha(f); };
   const depoisDaFolha = (r) => {
     if (r.ok || r.reler) { setFolha(null); return; }
     setErroFolha(r.texto);
   };
 
   const status = async (para, texto) => {
-    const corpo = { versao, status: para };
+    const naFolha = para === 'encerrada' || para === 'cancelada';
+    const corpo = { versao: naFolha ? versaoFolha : versao, status: para };
     if (para === 'encerrada') corpo.solucao = texto;
     if (para === 'cancelada') corpo.motivo = texto;
-    const naFolha = para === 'encerrada' || para === 'cancelada';
     const aviso = para === 'encerrada' ? 'Ocorrência encerrada' : para === 'cancelada' ? 'Ocorrência cancelada' : null;
     const r = await escrever(() => api.post(`${base(oc.id)}/status`, corpo, TIMEOUT_MS), { aviso, naFolha });
     if (naFolha) depoisDaFolha(r);
@@ -164,7 +168,7 @@ export function AcoesOcorrencia({ oc, config, eu, pessoas, escrever, ocupado }) 
     if (r.ok) setEscolhido('');
   };
   const classificar = async (mudou) => {
-    depoisDaFolha(await escrever(() => api.patch(base(oc.id), { versao, ...mudou }, TIMEOUT_MS), { aviso: 'Classificação salva', naFolha: true }));
+    depoisDaFolha(await escrever(() => api.patch(base(oc.id), { versao: versaoFolha, ...mudou }, TIMEOUT_MS), { aviso: 'Classificação salva', naFolha: true }));
   };
 
   const destinos = transicoesDe(oc.status);
