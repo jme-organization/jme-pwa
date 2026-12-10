@@ -166,6 +166,32 @@ export function useStatusBot() {
   return status;
 }
 
+// "O recurso X mudou": chama `aoMudar` com debounce (trailing, com teto
+// `maxEsperaMs` desde o 1o evento da rajada). Para telas que nao cabem no
+// useSSEData — lista com cursor (a fila de ocorrencias), gaveta que rele um
+// registro. Tambem dispara na reconexao do stream (eventos perdidos enquanto
+// estava fora), pelo mesmo caminho do useSSEData.
+export function useAoMudarRecurso(recurso, aoMudar, { debounceMs = 0, maxEsperaMs = MAX_WAIT_MS, ativo = true } = {}) {
+  const cbRef = useRef(aoMudar);
+  useEffect(() => { cbRef.current = aoMudar; }, [aoMudar]);
+  useEffect(() => {
+    if (!ativo || !recurso) return undefined;
+    let timer = null;
+    let inicio = 0;
+    const disparar = () => { timer = null; inicio = 0; cbRef.current?.(); };
+    const aoEvento = debounceMs > 0
+      ? () => {
+        const agora = Date.now();
+        if (!inicio) inicio = agora;
+        clearTimeout(timer);
+        timer = setTimeout(disparar, Math.min(debounceMs, Math.max(0, maxEsperaMs - (agora - inicio))));
+      }
+      : disparar;
+    const cancelar = assinarRecurso(recurso, aoEvento);
+    return () => { clearTimeout(timer); cancelar(); };
+  }, [recurso, debounceMs, maxEsperaMs, ativo]);
+}
+
 // `recurso` aceita um nome ou uma lista deles: ha telas (a de alertas, por
 // exemplo) cujo conteudo muda quando QUALQUER um de varios recursos muda, e o
 // backend nunca emite um evento proprio pra elas.
