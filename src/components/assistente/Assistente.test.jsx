@@ -139,3 +139,116 @@ describe('funções puras', () => {
     expect(fontesLegiveis(undefined)).toEqual([]);
   });
 });
+
+describe('cartão de confirmação da ação (#14)', () => {
+  const emBreve = () => new Date(Date.now() + 5 * 60000).toISOString();
+  const proposta = (extra = {}) => ({
+    ok: true, resposta: 'Posso dar baixa.', ferramentas: [],
+    acao_pendente: { id: 'a1', resumo: 'Dar baixa em 12/2026 de João (pix)', expira_em: emBreve(), ...extra },
+  });
+  const abrirComCartao = async (resp = proposta()) => {
+    ligada();
+    post.mockResolvedValueOnce(resp);
+    render(<Gaveta />);
+    fireEvent.click(await screen.findByRole('button', { name: SUGESTOES[1] }));
+    await screen.findByText('Dar baixa em 12/2026 de João (pix)');
+  };
+
+  it('cartão aparece com o resumo do servidor, o tempo e os dois botões', async () => {
+    await abrirComCartao();
+    expect(screen.getByText(/Vale por mais [45]:\d\d/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Confirmar' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Cancelar' })).toBeTruthy();
+  });
+
+  it('resumo é texto puro, nunca HTML', async () => {
+    ligada();
+    post.mockResolvedValueOnce(proposta({ resumo: '<b>x</b> baixa' }));
+    const { container } = render(<Gaveta />);
+    fireEvent.click(await screen.findByRole('button', { name: SUGESTOES[1] }));
+    expect(await screen.findByText('<b>x</b> baixa')).toBeTruthy();
+    expect(document.body.querySelector('.ia-acao b')).toBeNull();
+    expect(container).toBeTruthy();
+  });
+
+  it('confirmar: trava o botão, chama uma vez só e o resultado vai pro chat', async () => {
+    await abrirComCartao();
+    let responder;
+    post.mockReturnValueOnce(new Promise((r) => { responder = r; }));
+    const botao = screen.getByRole('button', { name: 'Confirmar' });
+    fireEvent.click(botao);
+    fireEvent.click(botao);
+    expect(screen.getByRole('button', { name: 'Confirmando…' }).disabled).toBe(true);
+    expect(screen.getByRole('button', { name: 'Cancelar' }).disabled).toBe(true);
+    responder({ ok: true, mensagem: 'Baixa registrada.', acao: { id: 'a1', estado: 'executada' } });
+    expect(await screen.findByText('Baixa registrada.')).toBeTruthy();
+    expect(post.mock.calls.filter((c) => c[0] === '/api/ia/acoes/a1/confirmar')).toHaveLength(1);
+    expect(post).toHaveBeenLastCalledWith('/api/ia/acoes/a1/confirmar', {}, 45000);
+    expect(screen.queryByRole('button', { name: 'Confirmar' })).toBeNull();
+  });
+
+  it.each([
+    ['expirada', /expirou/],
+    ['ja_executada', /já foi executada/],
+    ['acao_alterada', /mudou/],
+  ])('409 %s: mostra o motivo e não oferece tentar de novo', async (codigo, frase) => {
+    await abrirComCartao();
+    post.mockRejectedValueOnce(erroApi(409, { ok: false, codigo, erro: 'x' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar' }));
+    await waitFor(() => expect(screen.getAllByText(frase).length).toBeGreaterThan(0));
+    expect(screen.queryByRole('button', { name: 'Confirmar' })).toBeNull();
+    expect(post).toHaveBeenCalledTimes(2);
+  });
+
+  it('403 precisa_permissao mostra a frase do botão do painel', async () => {
+    await abrirComCartao();
+    post.mockRejectedValueOnce(erroApi(403, { codigo: 'precisa_permissao', permissao: 'baixar', limite: { chave: 'baixar.retroativo_dias', maximo: 3, pedido: 40 } }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar' }));
+    expect(await screen.findByText(/Você não tem permissão para .*limite é 3/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Confirmar' })).toBeNull();
+  });
+
+  it('429 limite mantém o cartão aberto para tentar de novo', async () => {
+    await abrirComCartao();
+    post.mockRejectedValueOnce(erroApi(429, { codigo: 'limite', erro: 'Muitas ações em pouco tempo.' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar' }));
+    expect(await screen.findByText('Muitas ações em pouco tempo.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Confirmar' }).disabled).toBe(false);
+  });
+
+  it('Cancelar chama a rota de cancelar', async () => {
+    await abrirComCartao();
+    post.mockResolvedValueOnce({ ok: true, mensagem: 'Cancelada.', acao: {} });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+    await waitFor(() => expect(post).toHaveBeenLastCalledWith('/api/ia/acoes/a1/cancelar', {}, 45000));
+    expect(await screen.findByText('Cancelada.')).toBeTruthy();
+  });
+
+  it('mensagem nova cancela o cartão aberto localmente', async () => {
+    await abrirComCartao();
+    post.mockResolvedValueOnce({ ok: true, resposta: 'Ok.', ferramentas: [] });
+    const campo = screen.getByLabelText('Pergunta para o assistente');
+    fireEvent.change(campo, { target: { value: 'esquece, outra coisa' } });
+    fireEvent.keyDown(campo, { key: 'Enter' });
+    expect(await screen.findByText('Ok.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Confirmar' })).toBeNull();
+    expect(screen.getByText('Cancelada.')).toBeTruthy();
+    expect(post.mock.calls.some((c) => String(c[0]).includes('/acoes/'))).toBe(false);
+  });
+
+  it('já expirado: sem botões', async () => {
+    await abrirComCartao(proposta({ expira_em: new Date(Date.now() - 1000).toISOString() }));
+    expect(screen.getByText(/Expirou/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Confirmar' })).toBeNull();
+  });
+
+  it('flag desligada: resposta sem acao_pendente não mostra cartão', async () => {
+    ligada();
+    post.mockResolvedValueOnce({ ok: true, resposta: 'Só consulta.', ferramentas: [] });
+    render(<Gaveta />);
+    fireEvent.click(await screen.findByRole('button', { name: SUGESTOES[1] }));
+    expect(await screen.findByText('Só consulta.')).toBeTruthy();
+    expect(screen.queryByRole('group', { name: /Ação proposta/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Confirmar' })).toBeNull();
+  });
+});

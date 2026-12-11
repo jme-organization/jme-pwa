@@ -5,6 +5,16 @@ Todas as mudanças relevantes deste projeto. Formato baseado em
 
 ## [Não lançado]
 
+## [1.25.0] - 2026-12-10
+
+### Adicionado
+
+- **Cartão de confirmação das ações da IA** no chat do assistente: resumo do servidor, tempo restante, Confirmar e Cancelar; erros com a mesma mensagem do botão do painel; mensagem nova cancela o cartão. Aparece só com as ações ligadas no servidor (#14)
+
+### Dependências
+
+- eslint 10 e @eslint/js 10 juntos (#12)
+
 ## [1.24.0] - 2026-12-10
 
 ### Adicionado

@@ -3904,6 +3904,20 @@ button.passo-botao:focus-visible { outline: 2px solid var(--blue); outline-offse
 .ia-erro { align-items: center; flex-wrap: wrap; }
 .ia-erro > span { flex: 1 1 180px; }
 
+/* cartao de confirmacao da acao proposta pela IA (jme-pwa#14): sem animacao, e uma decisao */
+.ia-acao {
+  display: flex; flex-direction: column; gap: 8px;
+  margin-top: 10px; padding: 12px;
+  border-radius: var(--r-lg);
+  border: 1px solid var(--amber-bd);
+  background: var(--bg-card);
+  white-space: normal;
+}
+.ia-acao-resumo { margin: 0; font-size: 15px; font-weight: 700; line-height: 1.4; color: var(--text-primary); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ia-acao-tempo { margin: 0; font-size: 13px; font-weight: 700; line-height: 1.4; color: var(--text-secondary); }
+.ia-acao-botoes { display: flex; flex-wrap: wrap; gap: 8px; }
+.ia-acao-botoes .btn { min-height: 44px; }
+
 .ia-rodape {
   flex: none;
   display: flex; align-items: flex-end; gap: 8px;
