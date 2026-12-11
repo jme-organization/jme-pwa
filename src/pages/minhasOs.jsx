@@ -7,8 +7,10 @@
 // (48px, largura cheia, um por linha) do proximo passo. "Detalhes" abre a
 // gaveta com a linha do tempo, comentario e o aviso ao cliente. Sem dinheiro.
 // Nada aqui anima (botao de uso repetido). Atualiza pelo SSE (`os`), nunca por
-// timer; a escrita troca o cartao na hora pela versao que o servidor devolveu
-// (a concluida fica na tela, com a oferta de encerrar, ate a proxima releitura).
+// timer; a escrita troca o cartao na hora pela versao que o servidor devolveu.
+// A OS concluida aqui fica na tela com a oferta de encerrar a ocorrencia ate a
+// pessoa tocar em "Tirar da lista" ou passarem 5 min — a releitura do servidor
+// (que ja nao a manda) nao some com ela.
 import React, { useCallback, useEffect, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../api/client';
@@ -22,7 +24,7 @@ import { useEscreverOs } from '../components/os/comum';
 import { telaOsIndisponivel } from './os';
 import { classePrioridade, rotuloPrioridade, trocarOcorrencia } from '../utils/atendimento';
 import {
-  classeStatusOs, clienteDaOs, diaMes, escreverFiltrosOs, ordenarMinhas, rotuloAgenda, rotuloStatusOs, tecnicosConhecidos, textoErroOs, urlSondaOs,
+  CONCLUIDA_NA_TELA_MS, classeStatusOs, clienteDaOs, diaMes, escreverFiltrosOs, juntarConcluidas, rotuloAgenda, rotuloStatusOs, tecnicosConhecidos, textoErroOs, urlSondaOs,
 } from '../utils/os';
 
 const ESPERA_SSE_MS = 30000;
@@ -46,9 +48,8 @@ function useMinhas(ativo) {
   return { ...lido, reler, trocar };
 }
 
-function CartaoMinha({ os, hoje, podeEncerrar, onDetalhes, onMudou }) {
+function CartaoMinha({ os, hoje, podeEncerrar, resultado, onDetalhes, onMudou, onConcluida, onDispensar }) {
   const { escrever, ocupado } = useEscreverOs({ onMudou, reler: null });
-  const [concluida, setConcluida] = useState(null);
   const titulo = `${clienteDaOs(os)} — ${rotuloAgenda(os.agenda, hoje)}`;
   return (
     <li className="a5-item" aria-label={titulo}>
@@ -65,9 +66,10 @@ function CartaoMinha({ os, hoje, podeEncerrar, onDetalhes, onMudou }) {
       </div>
       <span className="a5-item-meta"><span className="cli-mono">{os.numero || '—'}</span>{os.tecnico_nome && <span>Técnico: {os.tecnico_nome}</span>}</span>
       <DadosDaOs os={os} />
-      <AvisoConcluida resultado={concluida} podeEncerrar={podeEncerrar} />
-      <AcoesExecucaoOs os={os} escrever={escrever} ocupado={ocupado} fixa onConcluida={setConcluida} />
+      <AvisoConcluida resultado={resultado} podeEncerrar={podeEncerrar} />
+      <AcoesExecucaoOs os={os} escrever={escrever} ocupado={ocupado} fixa onConcluida={(r) => onConcluida(os, r)} />
       <div className="ed-pe">
+        {resultado && <button type="button" className="btn btn-fantasma ed-btn" onClick={() => onDispensar(os.id)}>Tirar da lista</button>}
         <button type="button" className="btn btn-fantasma ed-btn" onClick={() => onDetalhes(os.id)}>Detalhes, comentário e aviso</button>
       </div>
     </li>
@@ -85,6 +87,22 @@ export function PageMinhasOs() {
   const navigate = useNavigate();
   const location = useLocation();
   const aberta = params.get('os') || '';
+  // Concluidas aqui: [{ os, resultado, ate }] (some ao dispensar ou em 5 min).
+  const [concluidas, setConcluidas] = useState([]);
+  const registrarConcluida = useCallback((os, r) => {
+    setConcluidas((l) => [...l.filter((c) => c.os.id !== os.id), { os: { ...os, ...(r?.os || {}) }, resultado: r, ate: Date.now() + CONCLUIDA_NA_TELA_MS }]);
+  }, []);
+  const [dispensadas, setDispensadas] = useState(() => new Set());
+  const dispensar = useCallback((id) => {
+    setConcluidas((l) => l.filter((c) => c.os.id !== id));
+    setDispensadas((d) => new Set(d).add(id));
+  }, []);
+  useEffect(() => {
+    if (!concluidas.length) return undefined;
+    const proxima = Math.min(...concluidas.map((c) => c.ate));
+    const timer = setTimeout(() => setConcluidas((l) => l.filter((c) => c.ate > Date.now())), Math.max(0, proxima - Date.now()) + 50);
+    return () => clearTimeout(timer);
+  }, [concluidas]);
 
   const abrir = useCallback((id) => setParams((p) => escreverFiltrosOs(p, { os: id }), { state: { osDoApp: true } }), [setParams]);
   const fechar = useCallback(() => {
@@ -96,14 +114,16 @@ export function PageMinhasOs() {
   if (indisponivel) return indisponivel;
 
   const hoje = minhas.dados?.hoje;
-  const itens = ordenarMinhas(minhas.dados?.itens);
+  const itens = juntarConcluidas(minhas.dados?.itens, concluidas, Date.now(), dispensadas);
+  const abertas = itens.filter((o) => o.em_aberto !== false && !concluidas.some((c) => c.os.id === o.id));
+  const resultadoDe = (id) => concluidas.find((c) => c.os.id === id)?.resultado || null;
   return (
     <div className="page a5-pagina">
       <div className="page-topo">
         <div>
           <h1 className="page-title">Minhas OS</h1>
           <div className="page-sub">
-            {hoje ? `Hoje, ${diaMes(hoje)}` : 'Hoje'}{minhas.dados ? ` · ${itens.length} ${itens.length === 1 ? 'visita' : 'visitas'}` : ''}
+            {hoje ? `Hoje, ${diaMes(hoje)}` : 'Hoje'}{minhas.dados ? ` · ${abertas.length} ${abertas.length === 1 ? 'visita' : 'visitas'}` : ''}
           </div>
         </div>
       </div>
@@ -125,8 +145,8 @@ export function PageMinhasOs() {
       {itens.length > 0 && (
         <ul className="a5-lista" aria-label="Minhas OS, na ordem do trabalho">
           {itens.map((os) => (
-            <CartaoMinha key={os.id} os={os} hoje={hoje} podeEncerrar={pode('ocorrencia.gerenciar')}
-              onDetalhes={abrir} onMudou={minhas.trocar} />
+            <CartaoMinha key={os.id} os={os} hoje={hoje} podeEncerrar={pode('ocorrencia.gerenciar')} resultado={resultadoDe(os.id)}
+              onDetalhes={abrir} onMudou={minhas.trocar} onConcluida={registrarConcluida} onDispensar={dispensar} />
           ))}
         </ul>
       )}

@@ -356,3 +356,126 @@ describe('Despacho e lista', () => {
     expect(temPop('/painel/minhas-os')).toBe(false);
   });
 });
+
+describe('Revisao: equipe, chave, conflitos e sonda', () => {
+  it('despacho le os tecnicos do POP da OS na rota nova; auxiliar gravado fora da lista aparece e sai', async () => {
+    eu = { id: 'ana', nome: 'Ana' };
+    permissoes = ['os.ver', 'os.despachar'];
+    servir({
+      '/api/atendimento/os/s1': () => Promise.resolve({ ok: true, os: umaOs('s1', { pop_id: 'p1', pop: 'JME', auxiliares: ['velho'], auxiliares_nomes: ['Auxiliar Antigo'], equipe: ['tec1', 'velho'] }), eventos: [] }),
+      '/api/atendimento/os/tecnicos': () => Promise.resolve({ ok: true, tecnicos: [{ id: 'tec1', nome: 'Tito', papel: 'tecnico_campo' }, { id: 'tec2', nome: 'Bia', papel: 'tecnico_campo' }] }),
+    });
+    postMock.mockResolvedValue({ ok: true, os: umaOs('s1', { versao: 4 }), sobreposicao: [] });
+    desenhar('/painel/os?os=s1');
+    const gaveta = await screen.findByRole('dialog', { name: 'Ordem de serviço OS-2026-000001' });
+    fireEvent.click(await within(gaveta).findByRole('button', { name: 'Trocar equipe' }));
+    const folha = await screen.findByRole('dialog', { name: 'Trocar a equipe' });
+    await within(folha).findByRole('option', { name: 'Bia' });
+    expect(getMock.mock.calls.map(([u]) => u)).toContain('/api/atendimento/os/tecnicos?pop=p1');
+    expect(getMock.mock.calls.some(([u]) => u.startsWith('/api/usuarios'))).toBe(false);
+    const velho = within(folha).getByRole('checkbox', { name: 'Auxiliar Antigo (fora da lista)' });
+    expect(velho.checked).toBe(true);
+    fireEvent.click(velho);
+    fireEvent.click(within(folha).getByRole('button', { name: 'Salvar equipe' }));
+    await waitFor(() => expect(postMock).toHaveBeenCalled());
+    expect(postMock.mock.calls[0]).toEqual(['/api/atendimento/os/s1/atribuir', { versao: 3, tecnico_id: 'tec1', auxiliares: [] }, 20000]);
+  });
+
+  it('backend sem /os/tecnicos (404): usa os tecnicos das OS carregadas', async () => {
+    eu = { id: 'ana', nome: 'Ana' };
+    permissoes = ['os.ver', 'os.despachar'];
+    servir({ '/api/atendimento/os/s1': () => Promise.resolve({ ok: true, os: umaOs('s1', { tecnico_id: null, tecnico_nome: null, equipe: [], status: 'aberta', agenda: null }), eventos: [] }) });
+    desenhar('/painel/os?os=s1');
+    const gaveta = await screen.findByRole('dialog', { name: 'Ordem de serviço OS-2026-000001' });
+    fireEvent.click(await within(gaveta).findByRole('button', { name: 'Trocar equipe' }));
+    const folha = await screen.findByRole('dialog', { name: 'Trocar a equipe' });
+    expect(await within(folha).findByRole('option', { name: 'Tito' })).toBeTruthy(); // veio da lista de OS
+  });
+
+  it('409 que deixa a OS sem botao: a folha continua aberta com o texto e o aviso', async () => {
+    permissoes = ['os.executar'];
+    servir({ '/api/atendimento/os/minhas': () => Promise.resolve({ ok: true, hoje: HOJE, cortado: false, itens: [umaOs('s1', { status: 'em_execucao', versao: 4 })] }) });
+    postMock.mockRejectedValueOnce(erroHttp(409, { codigo: 'versao', atual: umaOs('s1', { status: 'cancelada', em_aberto: false, versao: 5 }) }));
+    desenhar('/painel/minhas-os');
+    fireEvent.click(await screen.findByRole('button', { name: 'Concluir' }));
+    const folha = await screen.findByRole('dialog', { name: 'Concluir OS-2026-000001' });
+    fireEvent.change(within(folha).getByLabelText('Serviço prestado'), { target: { value: 'Texto que não pode sumir' } });
+    fireEvent.click(within(folha).getByRole('button', { name: 'Concluir OS' }));
+    expect(await within(folha).findByText(/"Cancelada" \(versão 5\), e isto não vale mais/)).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: 'Concluir OS-2026-000001' })).toBeTruthy();
+    expect(within(folha).getByLabelText('Serviço prestado').value).toBe('Texto que não pode sumir');
+    expect(within(folha).getByRole('button', { name: 'Concluir OS' }).disabled).toBe(true);
+  });
+
+  it('409 com a OS ja concluida = gravou: a folha fecha e o cartao fica ate dispensar', async () => {
+    permissoes = ['os.executar'];
+    servir({ '/api/atendimento/os/minhas': () => Promise.resolve({ ok: true, hoje: HOJE, cortado: false, itens: [umaOs('s1', { status: 'em_execucao', versao: 4 })] }) });
+    postMock.mockRejectedValueOnce(erroHttp(409, { codigo: 'versao', atual: umaOs('s1', { status: 'concluida', em_aberto: false, versao: 5 }) }));
+    desenhar('/painel/minhas-os');
+    fireEvent.click(await screen.findByRole('button', { name: 'Concluir' }));
+    const folha = await screen.findByRole('dialog', { name: 'Concluir OS-2026-000001' });
+    fireEvent.click(within(folha).getByRole('button', { name: 'Concluir OS' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Concluir OS-2026-000001' })).toBeNull());
+    expect(screen.getByText('Concluída')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Tirar da lista' }));
+    expect(await screen.findByText('Nenhuma OS para você hoje.')).toBeTruthy();
+  });
+
+  it('Gerar OS: a chave vale ate o sucesso, mesmo mudando campo; chave_reusada oferece "Nova OS"', async () => {
+    const oc = { id: 'o1', protocolo: '2026-000001', status: 'aberta', em_aberto: true, prioridade: 'normal', tipo: 'sem_conexao', setor: 'suporte', contrato_id: '900', os_ids: [], contato: { nome: 'Cliente Teste' }, prazo_em: '2099-01-01T00:00:00Z', versao: 1 };
+    servir({
+      '/api/atendimento/config': () => Promise.resolve(CONFIG_ATD),
+      '/api/atendimento/ocorrencias': () => Promise.resolve({ ok: true, itens: [oc], proximo: null }),
+      '/api/atendimento/ocorrencias/o1': () => Promise.resolve({ ok: true, ocorrencia: oc, eventos: [] }),
+      '/api/atendimento/os/tecnicos': () => Promise.resolve({ ok: true, tecnicos: [] }),
+    });
+    postMock.mockRejectedValueOnce(new Error('O servidor demorou demais para responder.'));
+    postMock.mockRejectedValueOnce(erroHttp(409, { codigo: 'chave_reusada' }));
+    postMock.mockResolvedValueOnce({ ok: true, repetido: false, os: umaOs('s2'), sobreposicao: [] });
+    desenhar('/painel/atendimento?oc=o1');
+    const gaveta = await screen.findByRole('dialog', { name: 'Ocorrência 2026-000001' });
+    fireEvent.click(await within(gaveta).findByRole('button', { name: 'Gerar OS' }));
+    let folha = await screen.findByRole('dialog', { name: 'Gerar OS' });
+    fireEvent.change(within(folha).getByLabelText('Motivo'), { target: { value: 'reparo' } });
+    fireEvent.click(within(folha).getByRole('button', { name: 'Gerar OS' }));
+    await within(folha).findByText(/demorou demais/);
+    fireEvent.click(within(folha).getByRole('button', { name: 'Voltar' }));
+    fireEvent.click(within(gaveta).getByRole('button', { name: 'Gerar OS' }));
+    folha = await screen.findByRole('dialog', { name: 'Gerar OS' });
+    fireEvent.change(within(folha).getByLabelText('Motivo'), { target: { value: 'instalacao' } });
+    fireEvent.click(within(folha).getByRole('button', { name: 'Gerar OS' }));
+    fireEvent.click(await within(folha).findByRole('button', { name: 'Nova OS' }));
+    fireEvent.click(within(folha).getByRole('button', { name: 'Gerar OS' }));
+    await waitFor(() => expect(postMock).toHaveBeenCalledTimes(3));
+    const [c1, c2, c3] = postMock.mock.calls.map((c) => c[1].chave);
+    expect(c2).toBe(c1);
+    expect(c3).not.toBe(c1);
+  });
+
+  it('gaveta com as OS desligadas no meio do caminho diz isso, nao "nao existe"', async () => {
+    permissoes = ['os.ver'];
+    servir({ '/api/atendimento/os/s1': () => Promise.reject(erroHttp(404, { codigo: 'os_desligada' })) });
+    desenhar('/painel/os?os=s1');
+    expect(await screen.findByText(/foram desligadas no servidor/)).toBeTruthy();
+    expect(screen.queryByText(/não existe ou está fora/)).toBeNull();
+  });
+
+  it('sonda: uma requisicao para varios hooks; erro sonda de novo no foco da janela', async () => {
+    const { useOsEstado } = await import('../hooks/useOsEstado');
+    let falha = true;
+    getMock.mockImplementation(() => (falha ? Promise.reject(new Error('rede')) : Promise.resolve({ ok: true, itens: [] })));
+    function Tres() {
+      const a = useOsEstado('/api/atendimento/os?limite=1');
+      const b = useOsEstado('/api/atendimento/os?limite=1');
+      const c = useOsEstado('/api/atendimento/os?limite=1');
+      return <p>{`${a.estado}|${b.estado}|${c.estado}`}</p>;
+    }
+    render(<Tres />);
+    expect(await screen.findByText('erro|erro|erro')).toBeTruthy();
+    expect(getMock).toHaveBeenCalledTimes(1);
+    falha = false;
+    window.dispatchEvent(new window.Event('focus'));
+    expect(await screen.findByText('ligado|ligado|ligado')).toBeTruthy();
+    expect(getMock).toHaveBeenCalledTimes(2);
+  });
+});
