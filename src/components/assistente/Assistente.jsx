@@ -186,7 +186,7 @@ export function GavetaAssistente({ onFechar, conversa }) {
         <header className="ia-cab">
           <div className="ia-cab-titulo">
             <h2 id="ia-titulo" className="ia-titulo">Assistente</h2>
-            <p className="ia-sub">Só consulta: não dá baixa, não bloqueia, não muda nada.</p>
+            <p className="ia-sub">Consulta e prepara ações — nada muda sem você confirmar.</p>
           </div>
           <button type="button" className="cli-ficha-fechar" onClick={onFechar} aria-label="Fechar assistente">
             <FiX aria-hidden="true" />
