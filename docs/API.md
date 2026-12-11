@@ -196,6 +196,7 @@ executa), guardada 60 s por sessão. 400 (ex.: `pops_demais`) ou 403 com permiss
 |---|---|---|
 | GET | `/api/atendimento/os` | `/painel/os` (lista e agenda de 7 dias com `de`+`ate`), bloco da ocorrência (`ocorrencia_id`): `status` (ou `em_aberto`), `motivo`, `tecnico_id`, `pop`, `limite`, `cursor` |
 | GET | `/api/atendimento/os/minhas` | `/painel/minhas-os` (técnico no celular) |
+| GET | `/api/atendimento/os/tecnicos?pop=` | quem pode entrar na equipe (`os.despachar`; `pop` = POP da OS ou do topo). 404 sem `os_desligada` (backend antigo): usa os técnicos das OS já carregadas |
 | GET | `/api/atendimento/os/:id` | gaveta da OS (`?os=<id>`, + `eventos`) |
 | POST | `/api/atendimento/ocorrencias/:id/os` | "Gerar OS" na gaveta da ocorrência (`chave`); mostra a `sobreposicao` |
 | POST | `/api/atendimento/os/:id/agendar` · `/atribuir` · `/cancelar` | despacho na gaveta (`versao`); `sobreposicao` vira aviso, nunca bloqueio |

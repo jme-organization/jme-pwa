@@ -118,6 +118,21 @@ export function ordenarMinhas(itens) {
     || String(a.id).localeCompare(String(b.id)));
 }
 
+/** Quanto a OS concluida fica na Minhas OS com a oferta de encerrar (ou ate a pessoa dispensar). */
+export const CONCLUIDA_NA_TELA_MS = 5 * 60 * 1000;
+/**
+ * Minhas OS = o que o servidor mandou + as concluidas aqui nos ultimos 5 min
+ * (o servidor tira a OS fechada da lista; o cartao com a oferta fica). Vencida
+ * sai; a do servidor com o mesmo id da lugar a guardada.
+ */
+export function juntarConcluidas(itens, concluidas, agora = Date.now(), dispensadas = new Set()) {
+  const vivas = (Array.isArray(concluidas) ? concluidas : []).filter((c) => c?.os?.id && c.ate > agora);
+  const ids = new Set(vivas.map((c) => c.os.id));
+  // Dispensada sai na hora, mesmo antes da releitura (o servidor ja nao manda OS fechada).
+  const doServidor = (Array.isArray(itens) ? itens : []).filter((o) => !ids.has(o.id) && !dispensadas.has(o.id));
+  return ordenarMinhas([...doServidor, ...vivas.map((c) => c.os)]);
+}
+
 // ── o que cada um pode fazer ──
 
 const destinos = (s) => TRANSICOES_OS[s] || [];
@@ -244,18 +259,9 @@ export function montarAgenda(itens, de, n = DIAS_AGENDA) {
 
 // ── equipe ──
 
-/** Quem pode entrar na equipe: usuario ativo que executa OS (ou acesso total). O servidor ainda confere o POP. */
-export function tecnicosPossiveis(usuarios) {
-  return (Array.isArray(usuarios) ? usuarios : [])
-    .filter((u) => u && u.id && u.ativo !== false)
-    .filter((u) => u.acesso_total || (Array.isArray(u.permissoes_efetivas) && (u.permissoes_efetivas.includes('*') || u.permissoes_efetivas.includes('os.executar'))))
-    .map((u) => ({ id: String(u.id), nome: u.nome || u.login || String(u.id) }))
-    .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
-}
-
 /**
- * Tecnicos que a tela conhece sem /api/usuarios (so dono/administrador le):
- * os que ja aparecem nas OS carregadas e a propria pessoa, se executa.
+ * Tecnicos que a tela conhece quando o backend nao tem `GET /os/tecnicos`
+ * (versao antiga): os que ja aparecem nas OS carregadas e a propria pessoa, se executa.
  */
 export function tecnicosConhecidos({ pessoas = null, itens = [], eu = null, euExecuta = false } = {}) {
   if (Array.isArray(pessoas)) return pessoas;
@@ -350,18 +356,38 @@ export function linhasSobreposicao(lista, nomes = new Map()) {
 
 const MOTIVO_GPS = { 1: 'localização negada', 2: 'sem sinal de GPS', 3: 'GPS demorou' };
 
+export const TETO_PEDIDO_GPS_MS = 30000;
+let jaPediuGps = false;
+/** So para teste. */
+export function esquecerPedidoGps() { jaPediuGps = false; }
+
+/** A pessoa ainda vai ver o pedido de permissao? true/false; sem a API, a primeira vez na sessao. */
+async function vaiPerguntar(permissions) {
+  try {
+    if (permissions && typeof permissions.query === 'function') {
+      const r = await permissions.query({ name: 'geolocation' });
+      if (r?.state) return r.state === 'prompt';
+    }
+  } catch { /* navegador sem a consulta: cai na regra da sessao */ }
+  return !jaPediuGps;
+}
+
 /**
  * Pede a localizacao UMA vez. Nunca rejeita: devolve { geo } ou
  * { motivo_sem_gps } (negou, sem sinal, demorou, navegador sem GPS) — a OS
  * segue com `sem_gps:true`. Teto proprio de tempo: ha navegador que nunca chama
- * o callback de erro quando a pessoa fecha o pedido sem responder.
+ * o callback de erro quando a pessoa fecha o pedido sem responder. Quando o
+ * navegador vai mostrar o pedido de permissao, o teto e de 30 s: o tecnico
+ * precisa de tempo para ler e tocar em "Permitir".
  */
-export function pedirLocalizacao({ geolocation = globalThis.navigator?.geolocation, timeoutMs = 10000 } = {}) {
-  if (!geolocation || typeof geolocation.getCurrentPosition !== 'function') return Promise.resolve({ motivo_sem_gps: 'navegador sem GPS' });
+export async function pedirLocalizacao({ geolocation = globalThis.navigator?.geolocation, timeoutMs = 10000, permissions = globalThis.navigator?.permissions } = {}) {
+  if (!geolocation || typeof geolocation.getCurrentPosition !== 'function') return { motivo_sem_gps: 'navegador sem GPS' };
+  const teto = (await vaiPerguntar(permissions)) ? Math.max(TETO_PEDIDO_GPS_MS, timeoutMs) : timeoutMs;
+  jaPediuGps = true;
   return new Promise((resolve) => {
     let feito = false;
     const fim = (r) => { if (!feito) { feito = true; clearTimeout(timer); resolve(r); } };
-    const timer = setTimeout(() => fim({ motivo_sem_gps: 'GPS demorou' }), timeoutMs + 1000);
+    const timer = setTimeout(() => fim({ motivo_sem_gps: 'GPS demorou' }), teto + 1000);
     try {
       geolocation.getCurrentPosition(
         (p) => {
@@ -408,7 +434,9 @@ export function linkMapa(enderecoTexto) {
 /** tel: so com 10 a 13 digitos. */
 export function linkTelefone(tel) {
   const d = String(tel || '').replace(/\D/g, '');
-  return d.length >= 10 && d.length <= 13 ? `tel:+${d.startsWith('55') ? d : `55${d}`}` : null;
+  if (d.length < 10 || d.length > 13) return null;
+  // 12+ digitos ja trazem o pais (55 + DDD + numero); 10-11 e DDD + numero (um DDD 55 nao vira pais).
+  return `tel:+${d.length >= 12 ? d : `55${d}`}`;
 }
 /** Quem e o cliente da OS em uma linha. */
 export function clienteDaOs(os) {
@@ -512,6 +540,16 @@ export function textoConflitoOs(atual, acao) {
     ? `A OS mudou enquanto você escrevia: ${quem}${versao}. Seu texto continua aqui: confira e toque de novo.`
     : `A OS mudou enquanto você escrevia: ${quem}${versao}, e isto não vale mais para ela. Seu texto continua aqui.`;
 }
+
+// Status em que cada acao deixa a OS. Agendar/atribuir nao entram: reagendar
+// para "agendada" de novo nao prova que a MINHA agenda foi a gravada.
+const STATUS_DA_ACAO = { a_caminho: 'a_caminho', checkin: 'em_execucao', concluir: 'concluida', pendente: 'pendente', cancelar: 'cancelada' };
+/**
+ * 409 de versao em que a OS ja esta no status que a acao pedia (o toque
+ * anterior gravou e a resposta se perdeu, ou outra pessoa fez o mesmo): e
+ * sucesso, nao conflito.
+ */
+export const conflitoJaFeito = (atual, acao) => Boolean(atual?.status && STATUS_DA_ACAO[acao] && atual.status === STATUS_DA_ACAO[acao]);
 
 /** A acao da folha ainda vale para a OS neste status? */
 export function acaoValeAinda(os, acao) {

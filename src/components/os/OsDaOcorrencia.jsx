@@ -5,8 +5,12 @@
 // a gaveta da ocorrencia segue igual a da E1. A OS so nasce de ocorrencia em
 // aberto e com contrato (endereco e POP saem do contrato, no servidor). Tecnico
 // e agenda sao opcionais: com os dois, ela ja nasce agendada. A `chave` nasce
-// por formulario preenchido: toque repetido nao gera duas OS.
-import React, { useEffect, useRef, useState } from 'react';
+// uma vez por OS que se quer gerar e vale ate o servidor confirmar (ou ate a
+// pessoa tocar em "Nova OS"): fechar a folha, mudar um campo ou a rede cair no
+// meio nunca gera duas OS. Se a primeira ja tinha gravado com outros dados, o
+// servidor diz `chave_reusada` e a folha oferece "Nova OS". O SSE `os` relê a
+// lista do bloco (30 s de espera) enquanto ele esta na tela.
+import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { FiArrowRight } from 'react-icons/fi';
 import { api } from '../../api/client';
@@ -14,7 +18,8 @@ import { Folha } from '../cadastro/Folha';
 import { Segmentado } from '../novoCliente/Campos';
 import { useOsEstado } from '../../hooks/useOsEstado';
 import { usePessoasOs } from '../../hooks/useOs';
-import { criarGuardaChave } from '../../utils/acoesRede';
+import { novaChave } from '../../utils/acoesRede';
+import { useAoMudarRecurso } from '../../hooks/useSSEData';
 import { avisar } from '../../utils/toast';
 import { PRIORIDADES, rotuloPrioridade } from '../../utils/atendimento';
 import {
@@ -24,31 +29,33 @@ import {
 import { EscolherEquipe } from './EscolherEquipe';
 import { AvisoSobreposicao, ErroFolha, TIMEOUT_OS_MS } from './comum';
 
-function FolhaGerarOs({ oc, pessoas, onGerada, onFechar }) {
+function FolhaGerarOs({ oc, pessoas, chave, onNovaChave, onGerada, onFechar }) {
   const hoje = hojeBrt();
   const [f, setF] = useState({ motivo: '', prioridade: '', descricao: '', tecnico: '', auxiliares: [], agendar: false, data: hoje, janela: 'manha', hora: '' });
   const [tentou, setTentou] = useState(false);
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState('');
-  const guarda = useRef(criarGuardaChave());
+  const [reusada, setReusada] = useState(false);
   const erros = errosGerarOs(f, { hoje });
   const campo = (k) => (e) => setF({ ...f, [k]: e.target.value });
 
   const gerar = async () => {
     setTentou(true);
     if (Object.keys(erros).length || enviando) return;
-    const semChave = corpoGerarOs(f, '');
-    const chave = `os-${guarda.current.para(JSON.stringify(semChave))}`;
     setEnviando(true);
     setErro('');
+    setReusada(false);
     try {
-      const r = await api.post(`/api/atendimento/ocorrencias/${encodeURIComponent(oc.id)}/os`, { ...semChave, chave }, TIMEOUT_OS_MS);
-      guarda.current.renovar();
+      const r = await api.post(`/api/atendimento/ocorrencias/${encodeURIComponent(oc.id)}/os`, corpoGerarOs(f, chave), TIMEOUT_OS_MS);
       avisar(r?.repetido ? 'Essa OS já tinha sido gerada' : 'OS gerada');
       onGerada(r);
     } catch (e) {
-      if (e?.corpo?.codigo === 'chave_reusada') guarda.current.renovar();
-      setErro(textoErroOs(e));
+      if (e?.corpo?.codigo === 'chave_reusada') {
+        setReusada(true);
+        setErro('A OS deste pedido já foi gerada com outros dados: confira a lista. Para gerar outra, toque em "Nova OS".');
+      } else {
+        setErro(textoErroOs(e));
+      }
     } finally {
       setEnviando(false);
     }
@@ -111,7 +118,9 @@ function FolhaGerarOs({ oc, pessoas, onGerada, onFechar }) {
       <ErroFolha texto={erro} />
       <div className="acao-folha-pe">
         <button type="button" className="btn btn-fantasma ed-btn" onClick={onFechar} disabled={enviando}>Voltar</button>
-        <button type="button" className="btn btn-primario ed-btn" disabled={enviando} onClick={gerar}>{enviando ? 'Gerando…' : 'Gerar OS'}</button>
+        {reusada
+          ? <button type="button" className="btn btn-primario ed-btn" onClick={() => { onNovaChave(); setReusada(false); setErro(''); }}>Nova OS</button>
+          : <button type="button" className="btn btn-primario ed-btn" disabled={enviando} onClick={gerar}>{enviando ? 'Gerando…' : 'Gerar OS'}</button>}
       </div>
     </Folha>
   );
@@ -120,7 +129,10 @@ function FolhaGerarOs({ oc, pessoas, onGerada, onFechar }) {
 function useOsDaOcorrencia(oc, ativo) {
   const ids = Array.isArray(oc?.os_ids) ? oc.os_ids.join(',') : '';
   const [lido, setLido] = useState({ chave: null, itens: [], erro: null });
+  const [rodada, setRodada] = useState(0);
   const chave = `${oc?.id}|${ids}`;
+  const reler = useCallback(() => setRodada((n) => n + 1), []);
+  useAoMudarRecurso('os', reler, { debounceMs: 30000, maxEsperaMs: 30000, ativo: Boolean(ativo && ids) });
   useEffect(() => {
     if (!ativo || !ids) return undefined;
     let vivo = true;
@@ -128,7 +140,7 @@ function useOsDaOcorrencia(oc, ativo) {
       .then((r) => { if (vivo) setLido({ chave, itens: Array.isArray(r?.itens) ? r.itens : [], erro: null }); })
       .catch((e) => { if (vivo) setLido({ chave, itens: [], erro: e }); });
     return () => { vivo = false; };
-  }, [ativo, ids, oc?.id, chave]);
+  }, [ativo, ids, oc?.id, chave, rodada]);
   return lido.chave === chave ? lido : { chave, itens: [], erro: null, carregando: Boolean(ativo && ids) };
 }
 
@@ -138,14 +150,17 @@ export function OsDaOcorrencia({ oc, eu, pode, onGerada }) {
   const ve = pode('os.ver');
   const despacha = pode('os.despachar');
   const lista = useOsDaOcorrencia(oc, ligado && ve);
-  const pessoasApi = usePessoasOs(ligado && despacha && pode('usuarios.gerenciar'));
+  const pessoasApi = usePessoasOs(ligado && despacha, oc.pop_id || oc.pop || '');
   const [folha, setFolha] = useState(false);
   const [gerada, setGerada] = useState(null); // resposta do POST
+  // Chave da OS que se quer gerar: vale ate o servidor confirmar ou "Nova OS".
+  const [chave, setChave] = useState(() => `os-${novaChave()}`);
+  const novaChaveOs = () => setChave(`os-${novaChave()}`);
 
   if (!ligado || (!ve && !despacha)) return null;
   const pessoas = tecnicosConhecidos({ pessoas: pessoasApi, itens: lista.itens, eu, euExecuta: pode('os.executar') });
   const podeGerar = despacha && oc.em_aberto !== false;
-  const aoGerar = (r) => { setFolha(false); setGerada(r); onGerada?.(r); };
+  const aoGerar = (r) => { novaChaveOs(); setFolha(false); setGerada(r); onGerada?.(r); };
 
   return (
     <section className="ed-bloco" aria-labelledby="atd-os-titulo">
@@ -183,7 +198,7 @@ export function OsDaOcorrencia({ oc, eu, pode, onGerada }) {
         </ul>
       )}
       {!lista.itens.length && !lista.erro && !gerada && !(oc.os_ids || []).length && <p className="cli-nota">Nenhuma OS ainda.</p>}
-      {folha && <FolhaGerarOs oc={oc} pessoas={pessoas} onGerada={aoGerar} onFechar={() => setFolha(false)} />}
+      {folha && <FolhaGerarOs oc={oc} pessoas={pessoas} chave={chave} onNovaChave={novaChaveOs} onGerada={aoGerar} onFechar={() => setFolha(false)} />}
     </section>
   );
 }

@@ -58,6 +58,7 @@ function FolhaAgendar({ os, pessoas, reagendar, ocupado, msg, valeAinda, onConfi
       </div>
       <EscolherEquipe
         pessoas={pessoas}
+        salvos={nomesDaEquipe(os)}
         valor={f}
         onMudar={(eq) => setF({ ...f, ...eq })}
         idBase="os-agendar"
@@ -81,7 +82,7 @@ function FolhaEquipe({ os, pessoas, ocupado, msg, valeAinda, onConfirmar, onFech
   const semTecnico = !f.tecnico;
   return (
     <Folha titulo="Trocar a equipe" frase="Só antes de sair para o campo. Quem sai da OS deixa de vê-la na Minhas OS." ocupado={ocupado} onFechar={onFechar} id="os-equipe">
-      <EscolherEquipe pessoas={pessoas} valor={f} onMudar={setF} idBase="os-equipe" rotuloVazio="Sem técnico"
+      <EscolherEquipe pessoas={pessoas} salvos={nomesDaEquipe(os)} valor={f} onMudar={setF} idBase="os-equipe" rotuloVazio="Sem técnico"
         erro={agendada && semTecnico ? 'OS agendada precisa de técnico: reagende ou cancele para tirar.' : null} />
       <ErroFolha texto={msg?.texto} tom={msg?.tom} />
       <div className="acao-folha-pe">
@@ -99,7 +100,7 @@ function FolhaCancelarOs({ ocupado, msg, valeAinda, onConfirmar, onFechar }) {
   const ok = texto.trim().length >= 3;
   return (
     <Folha titulo="Cancelar OS" frase="A visita não acontece. Não volta, e nada é enviado ao cliente sozinho (use Avisar cliente)." ocupado={ocupado} onFechar={onFechar} id="os-cancelar">
-      <div className="wiz-campo">
+      <div className="wiz-campo" {...(texto.trim() ? { 'data-edicao-aberta': '' } : {})}>
         <label className="wiz-rotulo" htmlFor="os-cancelar-texto">Motivo</label>
         <textarea id="os-cancelar-texto" className="entrada" rows={3} maxLength={500} value={texto} onChange={(e) => setTexto(e.target.value)}
           placeholder="Ex.: cliente resolveu sozinho, OS aberta duas vezes" aria-describedby="os-cancelar-dica" />
@@ -132,7 +133,8 @@ export function AcoesDespachoOs({ os, pessoas, escrever, ocupado }) {
   const equipe = (f) => gravar(() => api.post(`${url}/atribuir`, { versao: fl.versao, ...corpoEquipe(f) }, TIMEOUT_OS_MS), 'Equipe salva', 'atribuir');
   const cancelar = (motivo) => gravar(() => api.post(`${url}/cancelar`, { versao: fl.versao, motivo }, TIMEOUT_OS_MS), 'OS cancelada', 'cancelar');
 
-  if (!acoes.length && !sobreposicao) return null;
+  // Folha aberta fica mesmo se a OS mudou para um status sem despacho (o 409 e a escolha nao somem).
+  if (!acoes.length && !sobreposicao && !fl.folha) return null;
   const reagendar = acoes.includes('reagendar');
   return (
     <section className="ed-bloco" aria-labelledby="os-despacho-titulo">

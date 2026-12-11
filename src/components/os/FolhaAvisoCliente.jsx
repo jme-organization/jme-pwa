@@ -95,7 +95,7 @@ export function FolhaAvisoCliente({ os, modelo: modeloInicial, fixa = false, onE
           <p className="acao-alvo">
             Para: {telefone ? <span className="cli-mono">{telefone}</span> : 'ninguém — esta OS não tem telefone do cliente.'}
           </p>
-          <div className="wiz-campo">
+          <div className="wiz-campo" {...(texto.trim() ? { 'data-edicao-aberta': '' } : {})}>
             <label className="wiz-rotulo" htmlFor="os-aviso-texto">Texto (prévia)</label>
             <textarea id="os-aviso-texto" className="entrada" rows={5} maxLength={AVISO_MAX} value={texto}
               onChange={(e) => { setTexto(e.target.value); setMsg(null); }} aria-describedby="os-aviso-dica" />

@@ -7,7 +7,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api/client';
 import { useAoMudarRecurso } from './useSSEData';
-import { tecnicosPossiveis } from '../utils/os';
 
 const ESPERA_SSE_MS = 10000;
 
@@ -33,18 +32,38 @@ export function useOs(id) {
 }
 
 /**
- * Quem pode entrar na equipe: so quem le /api/usuarios (dono/administrador).
- * Sem isso a tela usa os tecnicos que ja aparecem nas OS (`tecnicosConhecidos`).
+ * Quem pode entrar na equipe: `GET /api/atendimento/os/tecnicos?pop=` (so
+ * `os.despachar`; o servidor ja filtra quem executa OS e ve o POP — a mesma
+ * regra do 409 `equipe_sem_acesso`). `pop` = id ou nome do POP da OS (ou o
+ * do seletor do topo); vazio/"Todos" = os POPs de quem pede.
+ *   lista  — a resposta;
+ *   null   — backend antigo sem a rota (404 que nao e `os_desligada`): quem
+ *            chama usa os tecnicos que a tela ja conhece (`tecnicosConhecidos`);
+ *   []     — outro erro (a tela mostra so a equipe gravada).
  */
-export function usePessoasOs(ativo) {
-  const [pessoas, setPessoas] = useState(null);
+export function usePessoasOs(ativo, pop = '') {
+  const alvo = pop && pop !== 'Todos' ? String(pop) : '';
+  const [lido, setLido] = useState({ chave: null, pessoas: null });
+  const chave = ativo ? `p|${alvo}` : null;
   useEffect(() => {
-    if (!ativo) return undefined;
+    if (!chave) return undefined;
     let vivo = true;
-    api.get('/api/usuarios')
-      .then((r) => { if (vivo) setPessoas(tecnicosPossiveis(r?.usuarios)); })
-      .catch(() => { if (vivo) setPessoas(null); });
+    const url = `/api/atendimento/os/tecnicos${alvo ? `?pop=${encodeURIComponent(alvo)}` : ''}`;
+    api.get(url)
+      .then((r) => {
+        if (!vivo) return;
+        const lista = (Array.isArray(r?.tecnicos) ? r.tecnicos : [])
+          .filter((t) => t && t.id)
+          .map((t) => ({ id: String(t.id), nome: t.nome || String(t.id) }))
+          .sort((x, y) => x.nome.localeCompare(y.nome, 'pt-BR'));
+        setLido({ chave, pessoas: lista });
+      })
+      .catch((e) => {
+        if (!vivo) return;
+        const antigo = e?.status === 404 && e?.corpo?.codigo !== 'os_desligada';
+        setLido({ chave, pessoas: antigo ? null : [] });
+      });
     return () => { vivo = false; };
-  }, [ativo]);
-  return ativo ? pessoas : null;
+  }, [chave, alvo]);
+  return chave && lido.chave === chave ? lido.pessoas : null;
 }

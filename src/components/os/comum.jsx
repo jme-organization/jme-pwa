@@ -3,7 +3,7 @@
 // dentro de folha. Nenhuma classe nova: `.aviso-*` como no resto do painel.
 import React, { useCallback, useState } from 'react';
 import { avisar } from '../../utils/toast';
-import { linhasSobreposicao, pedeRelerOs, textoConflitoOs, textoErroOs } from '../../utils/os';
+import { conflitoJaFeito, linhasSobreposicao, pedeRelerOs, textoConflitoOs, textoErroOs } from '../../utils/os';
 
 export const TIMEOUT_OS_MS = 20000;
 export const baseOs = (id) => `/api/atendimento/os/${encodeURIComponent(id)}`;
@@ -34,6 +34,8 @@ export function AvisoSobreposicao({ lista, nomes }) {
  *                                            nova ja esta na tela, a folha FICA
  *                                            aberta com o texto da pessoa;
  *   { ok: false, texto }                    — outro erro.
+ * 409 `versao` com a OS ja no status que a acao pedia (toque anterior gravou e
+ * a resposta se perdeu) conta como gravado: { ok: true, r: { os: atual } }.
  * `onMudou(os)` poe a versao nova na tela; `reler()` traz a linha do tempo.
  */
 export function useEscreverOs({ onMudou, reler }) {
@@ -50,6 +52,11 @@ export function useEscreverOs({ onMudou, reler }) {
       if (pedeRelerOs(e)) {
         const atual = e?.corpo?.atual || null;
         if (atual) onMudou?.(atual);
+        if (e?.corpo?.codigo === 'versao' && conflitoJaFeito(atual, acao)) {
+          if (aviso) avisar(aviso);
+          reler?.();
+          return { ok: true, r: { os: atual } };
+        }
         reler?.();
         return { ok: false, conflito: true, atual, texto: e?.corpo?.codigo === 'versao' ? textoConflitoOs(atual, acao) : textoErroOs(e) };
       }

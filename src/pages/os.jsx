@@ -50,7 +50,7 @@ export function PageOs() {
   const ve = pode('os.ver');
   const ligado = estado.estado === 'ligado';
   const lista = useListaOs(consultaDaListaOs(filtros, { pop, euId: eu?.id }), { ativo: ligado && ve });
-  const pessoas = usePessoasOs(ligado && ve && pode('usuarios.gerenciar'));
+  const pessoas = usePessoasOs(ligado && ve && pode('os.despachar'), pop);
   const tecnicos = tecnicosConhecidos({ pessoas, itens: lista.itens, eu, euExecuta: pode('os.executar') });
 
   const filtrar = useCallback((mudanca) => {

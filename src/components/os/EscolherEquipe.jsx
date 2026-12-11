@@ -4,15 +4,21 @@
 // conhece). A primeira opcao do select (`rotuloVazio`) e "manter a equipe" no
 // reagendar e "sem tecnico" no gerar/trocar. O servidor confere POP e
 // permissao de cada um (409 equipe_sem_acesso): aqui so evita o obvio.
+// `salvos` (id -> nome, de `nomesDaEquipe(os)`): quem ja esta na OS e nao veio
+// em `pessoas` (saiu do POP, foi desativado) aparece pelo nome gravado e da
+// para desmarcar — nunca fica preso invisivel na equipe.
 import React from 'react';
 import { MAX_AUXILIARES } from '../../utils/os';
 
-export function EscolherEquipe({ pessoas, valor, onMudar, idBase, rotuloVazio, dica, erro }) {
+export function EscolherEquipe({ pessoas, salvos = null, valor, onMudar, idBase, rotuloVazio, dica, erro }) {
   const lista = Array.isArray(pessoas) ? pessoas : [];
   const tecnico = valor?.tecnico || '';
   const aux = valor?.auxiliares || [];
-  // Tecnico gravado que nao esta na lista (sem /api/usuarios): aparece pelo id.
-  const opcoes = tecnico && !lista.some((p) => p.id === tecnico) ? [...lista, { id: tecnico, nome: tecnico }] : lista;
+  const nomeDe = (id) => (salvos instanceof Map && salvos.get(id)) || id;
+  const opcoes = [...lista];
+  // Gravados (na OS ou escolhidos) que a lista nao trouxe: pelo nome gravado.
+  const extras = [...(salvos instanceof Map ? salvos.keys() : []), tecnico, ...aux].filter(Boolean);
+  for (const id of extras) if (!opcoes.some((p) => p.id === id)) opcoes.push({ id, nome: `${nomeDe(id)} (fora da lista)` });
   const candidatos = opcoes.filter((p) => p.id !== tecnico);
   const marcar = (id) => {
     const novo = aux.includes(id) ? aux.filter((x) => x !== id) : [...aux, id];

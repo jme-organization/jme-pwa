@@ -10,7 +10,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { FiX, FiArrowRight, FiMapPin, FiPhone } from 'react-icons/fi';
 import { Spinner } from '../Spinner';
-import { useOs } from '../../hooks/useOs';
+import { useOs, usePessoasOs } from '../../hooks/useOs';
 import { usePrenderFoco } from '../atendimento/GavetaOcorrencia';
 import { Comentar, LinhaDoTempo } from '../atendimento/LinhaDoTempo';
 import { AcoesExecucaoOs } from './AcoesExecucaoOs';
@@ -46,6 +46,13 @@ export function AvisoConcluida({ resultado, podeEncerrar }) {
       </span>
     </div>
   );
+}
+
+/** Erro ao abrir: desligada (404 `os_desligada`) antes do 404 comum, que e "nao existe". */
+export function textoAoAbrir(erro) {
+  if (erro?.corpo?.codigo === 'os_desligada' || erro?.status === 503) return 'As ordens de serviço foram desligadas no servidor. As ocorrências seguem funcionando.';
+  if (erro?.status === 404) return 'Esta OS não existe ou está fora do seu acesso.';
+  return `Não consegui abrir a OS. ${textoErroOs(erro)}`;
 }
 
 export function DadosDaOs({ os }) {
@@ -86,6 +93,9 @@ export function GavetaOs({ id, eu, pode, pessoas, onFechar, onMudou }) {
 
   const os = dados?.os || null;
   const despacha = pode('os.despachar');
+  // Tecnicos do POP DESTA OS (o servidor confere a mesma regra); backend sem a rota: os que a tela conhece.
+  const doPop = usePessoasOs(Boolean(os) && despacha, os?.pop_id || os?.pop || '');
+  const equipePossivel = doPop ?? pessoas;
   const membro = ehMembro(os, eu?.id);
   const executa = pode('os.executar') && (membro || despacha);
   const modelo = os ? modeloInicial(os, despacha) : null;
@@ -120,8 +130,8 @@ export function GavetaOs({ id, eu, pode, pessoas, onFechar, onMudou }) {
           {erro && !os && (
             <div className="ed-bloco">
               <div className="aviso aviso-erro">
-                <span className="aviso-corpo">{erro.status === 404 ? 'Esta OS não existe ou está fora do seu acesso.' : `Não consegui abrir a OS. ${textoErroOs(erro)}`}</span>
-                {erro.status !== 404 && <button type="button" className="btn btn-fantasma btn-pequeno" onClick={reler}>Tentar de novo</button>}
+                <span className="aviso-corpo">{textoAoAbrir(erro)}</span>
+                {erro.status !== 404 && erro.status !== 503 && <button type="button" className="btn btn-fantasma btn-pequeno" onClick={reler}>Tentar de novo</button>}
               </div>
             </div>
           )}
@@ -158,7 +168,7 @@ export function GavetaOs({ id, eu, pode, pessoas, onFechar, onMudou }) {
                 </section>
               )}
 
-              {despacha && <AcoesDespachoOs key={`d-${os.id}`} os={os} pessoas={pessoas} escrever={escrever} ocupado={ocupado} />}
+              {despacha && <AcoesDespachoOs key={`d-${os.id}`} os={os} pessoas={equipePossivel} escrever={escrever} ocupado={ocupado} />}
 
               {avisa && (
                 <section className="ed-bloco" aria-labelledby="os-cliente-titulo">

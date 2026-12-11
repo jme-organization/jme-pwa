@@ -4,8 +4,10 @@ import {
   corpoAgendar, corpoEquipe, corpoGerarOs, descreverEventoOs, ehMembro, errosAgenda, errosGerarOs, escreverFiltrosOs,
   gravarRascunho, hojeBrt, lerFiltrosOs, lerRascunho, linhasSobreposicao, linkMapa, linkTelefone, modeloInicial,
   montarAgenda, ordenarMinhas, pedeGps, pedeRelerOs, pedirLocalizacao, rotuloAgenda, somarDias, tecnicosConhecidos,
-  tecnicosPossiveis, textoConflitoOs, textoErroOs, urlListaOs, urlSondaOs, TRANSICOES_OS, STATUS_OS,
+  textoConflitoOs, textoErroOs, urlListaOs, urlSondaOs, TRANSICOES_OS, STATUS_OS,
+  conflitoJaFeito, esquecerPedidoGps, juntarConcluidas,
 } from './os';
+import { descreverEvento } from './atendimento';
 
 const erroHttp = (status, corpo = {}) => Object.assign(new Error(corpo.erro || `HTTP ${status}`), { status, corpo });
 
@@ -136,17 +138,7 @@ describe('filtros e URL', () => {
 });
 
 describe('equipe e formularios', () => {
-  it('tecnicos possiveis: ativo que executa OS (ou acesso total)', () => {
-    const r = tecnicosPossiveis([
-      { id: 'z', nome: 'Zé', permissoes_efetivas: ['os.executar'] },
-      { id: 'a', nome: 'Ana', acesso_total: true },
-      { id: 'x', nome: 'Xis', permissoes_efetivas: ['os.ver'] },
-      { id: 'd', nome: 'Desligado', ativo: false, permissoes_efetivas: ['os.executar'] },
-    ]);
-    expect(r).toEqual([{ id: 'a', nome: 'Ana' }, { id: 'z', nome: 'Zé' }]);
-  });
-
-  it('sem /api/usuarios: tecnicos das OS carregadas e a propria pessoa', () => {
+  it('backend sem /os/tecnicos: tecnicos das OS carregadas e a propria pessoa', () => {
     const r = tecnicosConhecidos({ itens: [{ tecnico_id: 't1', tecnico_nome: 'Tito', auxiliares: ['a1'], auxiliares_nomes: ['Aux'] }], eu: { id: 'eu1', nome: 'Eu' }, euExecuta: true });
     expect(r.map((p) => p.id).sort()).toEqual(['a1', 'eu1', 't1']);
     expect(tecnicosConhecidos({ pessoas: [{ id: 'p', nome: 'P' }] })).toEqual([{ id: 'p', nome: 'P' }]);
@@ -194,6 +186,9 @@ describe('sobreposicao, leitura e erros', () => {
     expect(linkMapa('—')).toBe(null);
     expect(linkTelefone('(81) 99999-0000')).toBe('tel:+5581999990000');
     expect(linkTelefone('123')).toBe(null);
+    // 12+ digitos ja trazem o pais; com 10-11, DDD 55 (RS) nao e confundido com o pais.
+    expect(linkTelefone('5581999990000')).toBe('tel:+5581999990000');
+    expect(linkTelefone('55999990000')).toBe('tel:+5555999990000');
   });
 
   it('linha do tempo', () => {
@@ -242,11 +237,35 @@ describe('localizacao e rascunho', () => {
     expect(await pedirLocalizacao({ geolocation: negou })).toEqual({ motivo_sem_gps: 'localização negada' });
     expect(await pedirLocalizacao({ geolocation: null })).toEqual({ motivo_sem_gps: 'navegador sem GPS' });
     vi.useFakeTimers();
-    const mudo = { getCurrentPosition: () => {} };
-    const p = pedirLocalizacao({ geolocation: mudo, timeoutMs: 100 });
-    vi.advanceTimersByTime(1200);
-    expect(await p).toEqual({ motivo_sem_gps: 'GPS demorou' });
-    vi.useRealTimers();
+    try {
+      const mudo = { getCurrentPosition: () => {} };
+      const ja = { query: () => Promise.resolve({ state: 'granted' }) };
+      const p = pedirLocalizacao({ geolocation: mudo, timeoutMs: 100, permissions: ja });
+      await vi.advanceTimersByTimeAsync(1200);
+      expect(await p).toEqual({ motivo_sem_gps: 'GPS demorou' });
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('primeiro pedido (vai mostrar a permissao): teto de 30 s, nao o curto', async () => {
+    vi.useFakeTimers();
+    try {
+      let resposta = null;
+      const lento = { getCurrentPosition: (ok) => { setTimeout(() => ok({ coords: { latitude: 1, longitude: 2 } }), 20000); } };
+      const pergunta = { query: () => Promise.resolve({ state: 'prompt' }) };
+      pedirLocalizacao({ geolocation: lento, timeoutMs: 100, permissions: pergunta }).then((r) => { resposta = r; });
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(resposta).toBe(null); // com o teto curto ja teria desistido
+      await vi.advanceTimersByTimeAsync(15500);
+      expect(resposta).toEqual({ geo: { lat: 1, lng: 2 } });
+      // Sem a API de permissoes: a primeira vez da sessao conta como pedido.
+      esquecerPedidoGps();
+      resposta = null;
+      pedirLocalizacao({ geolocation: { getCurrentPosition: () => {} }, timeoutMs: 100, permissions: null }).then((r) => { resposta = r; });
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(resposta).toBe(null);
+      await vi.advanceTimersByTimeAsync(27000);
+      expect(resposta).toEqual({ motivo_sem_gps: 'GPS demorou' });
+    } finally { vi.useRealTimers(); }
   });
 
   it('rascunho no aparelho: grava, le e apaga', () => {
@@ -259,5 +278,31 @@ describe('localizacao e rascunho', () => {
     const quebrado = { getItem: () => { throw new Error('x'); }, setItem: () => { throw new Error('x'); } };
     expect(lerRascunho('s1', 'concluir', quebrado)).toBe('');
     expect(() => gravarRascunho('s1', 'concluir', 'a', quebrado)).not.toThrow();
+  });
+});
+
+describe('ajustes da revisao', () => {
+  it('409 com a OS ja no status pedido conta como feito (nao em agendar)', () => {
+    expect(conflitoJaFeito({ status: 'concluida' }, 'concluir')).toBe(true);
+    expect(conflitoJaFeito({ status: 'em_execucao' }, 'checkin')).toBe(true);
+    expect(conflitoJaFeito({ status: 'em_execucao' }, 'concluir')).toBe(false);
+    expect(conflitoJaFeito({ status: 'agendada' }, 'agendar')).toBe(false);
+    expect(conflitoJaFeito(null, 'concluir')).toBe(false);
+  });
+
+  it('Minhas OS: concluida fica 5 min (a do servidor com o mesmo id da lugar)', () => {
+    const agora = 1000;
+    const r = juntarConcluidas(
+      [{ id: 'a', status: 'agendada', agenda: { data: '2026-12-10', janela: 'manha' } }],
+      [{ os: { id: 'c', status: 'concluida' }, ate: agora + 1 }, { os: { id: 'v', status: 'concluida' }, ate: agora - 1 }],
+      agora,
+    );
+    expect(r.map((o) => o.id)).toEqual(['a', 'c']);
+  });
+
+  it('linha do tempo da ocorrencia: evento de OS', () => {
+    expect(descreverEvento({ tipo: 'os', os_evento: 'gerada', texto: 'OS-2026-000001 gerada (reparo)' })).toEqual({ titulo: 'Gerou uma OS', texto: 'OS-2026-000001 gerada (reparo)', nota: false });
+    expect(descreverEvento({ tipo: 'os', os_evento: 'concluida' }).titulo).toBe('OS concluída');
+    expect(descreverEvento({ tipo: 'os', os_evento: 'outra' }).titulo).toBe('OS: outra');
   });
 });

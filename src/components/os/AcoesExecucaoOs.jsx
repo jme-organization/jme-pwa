@@ -111,7 +111,9 @@ export function AcoesExecucaoOs({ os, escrever, ocupado, fixa = false, onConclui
   const concluir = (texto) => naFolha('concluir', 'concluir', texto ? { servico_prestado: texto } : {}, 'OS concluída');
   const pendente = ({ motivo, texto }) => naFolha('pendente', 'pendente', { motivo, ...(texto ? { texto } : {}) }, 'OS pendente');
 
-  if (!acoes.length) return null;
+  // Folha aberta (ou aviso de 409) fica na tela mesmo se a OS mudou para um
+  // status sem botao: o texto digitado e a frase do conflito nunca somem.
+  if (!acoes.length && !fl.folha && !msg) return null;
   const temCaminho = acoes.includes('a_caminho');
   return (
     <div>
