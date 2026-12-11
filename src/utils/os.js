@@ -461,7 +461,17 @@ export function descreverEventoOs(ev) {
     case 'a_caminho': return { titulo: 'Saiu a caminho', texto: null, nota: false };
     case 'checkin': return { titulo: 'Chegou (check-in)', texto: e.sem_gps ? 'Sem localização' : null, nota: false };
     case 'pendente': return { titulo: `Pendente: ${rotuloPendencia(e.motivo)}`, texto: e.texto || null, nota: false };
-    case 'concluida': return { titulo: 'Concluiu', texto: e.texto ? `Serviço: ${e.texto}` : null, nota: false };
+    case 'concluida': {
+      const partes = [
+        e.texto ? `Serviço: ${e.texto}` : null,
+        recebidoEmTexto(e.recebido_por) ? `Recebido por: ${recebidoEmTexto(e.recebido_por)}` : null,
+        Array.isArray(e.fotos_dispensadas) && e.fotos_dispensadas.length ? `Sem ${e.fotos_dispensadas.length === 1 ? '1 foto obrigatória' : `${e.fotos_dispensadas.length} fotos obrigatórias`} (armazenamento fora do ar)` : null,
+      ].filter(Boolean);
+      return { titulo: 'Concluiu', texto: partes.length ? partes.join(' · ') : null, nota: false };
+    }
+    case 'checklist': return { titulo: 'Preencheu o checklist', texto: null, nota: false };
+    case 'foto': return { titulo: 'Enviou uma foto', texto: e.texto || null, nota: false };
+    case 'foto_removida': return { titulo: 'Tirou uma foto', texto: e.texto ? `Motivo: ${e.texto}` : null, nota: false };
     case 'cancelada': return { titulo: 'Cancelou', texto: e.texto ? `Motivo: ${e.texto}` : null, nota: false };
     case 'comentario': return { titulo: 'Comentário', texto: e.texto || null, nota: false };
     case 'nota_interna': return { titulo: 'Nota interna (depois de fechada)', texto: e.texto || null, nota: true };
@@ -472,6 +482,26 @@ export function descreverEventoOs(ev) {
     case 'migrada': return { titulo: 'Veio da agenda antiga', texto: null, nota: false };
     default: return { titulo: e.tipo ? String(e.tipo) : 'Registro', texto: e.texto || null, nota: false };
   }
+}
+
+/** "Maria (mãe)" do `recebido_por` (texto ou { nome, parentesco }). */
+export function recebidoEmTexto(rp) {
+  if (!rp) return null;
+  if (typeof rp === 'string') return rp.trim() || null;
+  if (!rp.nome) return null;
+  return rp.parentesco ? `${rp.nome} (${rp.parentesco})` : rp.nome;
+}
+
+/** OS concluida com foto obrigatoria dispensada: o despacho revisa. */
+export const precisaRevisar = (os) => Boolean(os?.fotos_dispensadas?.revisar);
+
+/** "Concluída sem 2 fotos obrigatórias: <motivo>" (o que o despacho le). */
+export function textoDispensa(fd) {
+  if (!fd) return null;
+  const n = Array.isArray(fd.itens) ? fd.itens.length : 0;
+  const quantas = n === 1 ? '1 foto obrigatória' : `${n || 'as'} fotos obrigatórias`;
+  const causa = fd.causa === 'nao_configurado' ? 'armazenamento de fotos não configurado' : 'armazenamento de fotos falhou na visita';
+  return `Concluída sem ${quantas} (${causa}).${fd.motivo ? ` Justificativa do técnico: ${fd.motivo}` : ''}`;
 }
 
 /** "Check-in 07/12 14:30 (sem localização)". */
@@ -515,6 +545,16 @@ const FRASES = {
   os_desligada: 'As ordens de serviço foram desligadas no servidor.',
   geo_invalida: 'A localização veio estranha. Tente de novo.',
   nao_encontrado: 'Esta OS não existe ou está fora do seu acesso.',
+  checklist_incompleto: 'Falta preencher itens obrigatórios do checklist. O que você preencheu continua aqui.',
+  checklist_invalido: 'Um item do checklist veio com valor errado. Confira e toque de novo.',
+  recebido_por_invalido: 'Confira o nome de quem recebeu (2 letras ou mais).',
+  os_fora_de_execucao: 'A OS não está em execução: faça o check-in antes.',
+  arquivo_grande: 'Foto maior que 5 MB.',
+  tipo_arquivo: 'Só JPG ou PNG.',
+  fotos_demais: 'Esta OS já tem o máximo de fotos.',
+  arquivo_incompleto: 'A foto chegou cortada. Envie de novo.',
+  armazenamento_indisponivel: 'O armazenamento de fotos está fora do ar.',
+  armazenamento_falhou: 'O armazenamento de fotos falhou. Tente de novo.',
 };
 
 /** Frase para a pessoa a partir do erro do `api` (status + corpo.codigo). */
