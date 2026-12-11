@@ -14,7 +14,7 @@ import { Spinner } from '../Spinner';
 import { classePrioridade, rotuloPrioridade } from '../../utils/atendimento';
 import {
   ABAS_STATUS_OS, DIAS_AGENDA, MOTIVOS_OS, TEC_EU, VISOES, classeStatusOs, clienteDaOs, diaSemana, hojeBrt, montarAgenda,
-  rotuloAgenda, rotuloMotivoOs, rotuloStatusOs, somarDias, temFiltroExtraOs, textoErroOs, textoJanela,
+  precisaRevisar, rotuloAgenda, rotuloMotivoOs, rotuloStatusOs, somarDias, temFiltroExtraOs, textoErroOs, textoJanela,
 } from '../../utils/os';
 
 const ID_ABAS = 'os-st';
@@ -22,6 +22,9 @@ const aoTeclar = (fazer) => (e) => {
   if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fazer(); }
 };
 const faixa = (os) => (os.atrasada ? 'cli-st--cancelado' : '');
+
+// OS concluida com foto obrigatoria dispensada (armazenamento fora): o despacho revisa.
+const RevisarFotos = () => <span className="badge badge-st-outros" title="Concluída sem foto obrigatória: revisar">Revisar fotos</span>;
 
 function Linha({ os, aberta, onAbrir }) {
   return (
@@ -33,7 +36,7 @@ function Linha({ os, aberta, onAbrir }) {
       <td>{rotuloAgenda(os.agenda)}{os.atrasada ? ' · Atrasada' : ''}</td>
       <td className="td-corta">{os.tecnico_nome || '—'}</td>
       <td><span className={classePrioridade(os.prioridade)}>{rotuloPrioridade(os.prioridade)}</span></td>
-      <td><span className={classeStatusOs(os.status)}>{rotuloStatusOs(os.status)}</span></td>
+      <td><span className={classeStatusOs(os.status)}>{rotuloStatusOs(os.status)}</span>{precisaRevisar(os) && <>{' '}<RevisarFotos /></>}</td>
     </tr>
   );
 }
@@ -43,7 +46,10 @@ function Cartao({ os, aberta, onAbrir, comDia = true }) {
     <button type="button" className={`cli-cartao ${faixa(os)} ${aberta ? 'cli-linha-aberta' : ''}`} onClick={() => onAbrir(os.id)}>
       <span className="cli-cartao-cab">
         <span className="cli-cartao-nome">{clienteDaOs(os)}</span>
-        <span className={classeStatusOs(os.status)}>{rotuloStatusOs(os.status)}</span>
+        <span className="a5-item-meta">
+          <span className={classeStatusOs(os.status)}>{rotuloStatusOs(os.status)}</span>
+          {precisaRevisar(os) && <RevisarFotos />}
+        </span>
       </span>
       <span className="cli-cartao-end">
         {rotuloMotivoOs(os.motivo)} · {comDia ? rotuloAgenda(os.agenda) : (textoJanela(os.agenda) || 'sem janela')}{os.atrasada ? ' · Atrasada' : ''}

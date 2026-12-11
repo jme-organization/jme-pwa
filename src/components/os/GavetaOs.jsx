@@ -16,14 +16,16 @@ import { Comentar, LinhaDoTempo } from '../atendimento/LinhaDoTempo';
 import { AcoesExecucaoOs } from './AcoesExecucaoOs';
 import { AcoesDespachoOs } from './AcoesDespachoOs';
 import { FolhaAvisoCliente } from './FolhaAvisoCliente';
+import { FotosOs } from './FotosOs';
+import { linhasRespostas } from '../../utils/osChecklist';
 import { baseOs, useEscreverOs } from './comum';
 import {
   classePrioridade, fmtQuando, linkFicha, linkOcorrencia, rotuloPrioridade,
 } from '../../utils/atendimento';
 import { enderecoEmLinha } from '../../utils/edicaoCadastro';
 import {
-  classeStatusOs, clienteDaOs, descreverEventoOs, ehMembro, linkMapa, linkTelefone, modeloInicial,
-  rotuloAgenda, rotuloMotivoOs, rotuloPendencia, rotuloStatusOs, textoErroOs, textoToque,
+  classeStatusOs, clienteDaOs, descreverEventoOs, ehMembro, linkMapa, linkTelefone, modeloInicial, precisaRevisar, recebidoEmTexto,
+  rotuloAgenda, rotuloMotivoOs, rotuloPendencia, rotuloStatusOs, textoDispensa, textoErroOs, textoToque,
 } from '../../utils/os';
 
 const TEXTO_RASCUNHO = 'Tem um texto escrito e não gravado. Fechar mesmo assim?';
@@ -78,6 +80,31 @@ export function DadosDaOs({ os }) {
   );
 }
 
+/** Checklist respondido, fotos e a marca de revisao (foto dispensada). Some quando nao ha nada disso. */
+function ChecklistEFotos({ os, checklist, podeEnviar, podeRemover, onMudou }) {
+  const itens = checklist?.itens || [];
+  const respostas = linhasRespostas(itens, os.checklist);
+  const fd = os.fotos_dispensadas;
+  const temFotos = Number(os.fotos_total ?? 0) > 0;
+  if (!podeEnviar && !temFotos && !fd && !respostas.length) return null;
+  return (
+    <section className="ed-bloco" aria-labelledby="os-fotos-titulo">
+      <div className="ed-bloco-cab"><h3 className="ed-bloco-titulo" id="os-fotos-titulo">Checklist e fotos</h3></div>
+      {fd && (
+        <div className={`aviso ${fd.revisar ? 'aviso-alerta' : 'aviso-info'}`} role="status">
+          <span className="aviso-corpo">{fd.revisar ? 'Revisar: ' : ''}{textoDispensa(fd)}</span>
+        </div>
+      )}
+      {respostas.length > 0 && (
+        <dl className="ed-dl mt-2">
+          {respostas.map((r) => <div key={r.id} className="ed-dl-linha"><dt>{r.nome}</dt><dd className="ed-anotacao-texto">{r.texto}</dd></div>)}
+        </dl>
+      )}
+      <FotosOs os={os} itens={itens} podeEnviar={podeEnviar} podeRemover={podeRemover} onMudou={onMudou} />
+    </section>
+  );
+}
+
 export function GavetaOs({ id, eu, pode, pessoas, onFechar, onMudou }) {
   const { dados, erro, carregando, reler, trocar } = useOs(id);
   const [aviso, setAviso] = useState(false);
@@ -114,6 +141,7 @@ export function GavetaOs({ id, eu, pode, pessoas, onFechar, onMudou }) {
                 <span className={classeStatusOs(os.status)}>{rotuloStatusOs(os.status)}</span>
                 <span className={classePrioridade(os.prioridade)}>{rotuloPrioridade(os.prioridade)}</span>
                 {os.atrasada && <span className="badge badge-st-cancelado">Atrasada</span>}
+                {precisaRevisar(os) && <span className="badge badge-st-outros">Revisar fotos</span>}
                 <span className="cli-nota">{rotuloAgenda(os.agenda)}</span>
               </span>
             )}
@@ -156,6 +184,7 @@ export function GavetaOs({ id, eu, pode, pessoas, onFechar, onMudou }) {
                   {textoToque(os.checkin) && <div className="ed-dl-linha"><dt>Check-in</dt><dd>{textoToque(os.checkin)}</dd></div>}
                   {os.pendencia && <div className="ed-dl-linha"><dt>Pendência</dt><dd className="ed-anotacao-texto">{rotuloPendencia(os.pendencia.motivo)}{os.pendencia.texto ? `: ${os.pendencia.texto}` : ''}</dd></div>}
                   {os.servico_prestado && <div className="ed-dl-linha"><dt>Serviço prestado</dt><dd className="ed-anotacao-texto">{os.servico_prestado}</dd></div>}
+                  {recebidoEmTexto(os.recebido_por) && <div className="ed-dl-linha"><dt>Recebido por</dt><dd>{recebidoEmTexto(os.recebido_por)}</dd></div>}
                   {os.motivo_cancelamento && <div className="ed-dl-linha"><dt>Motivo do cancelamento</dt><dd className="ed-anotacao-texto">{os.motivo_cancelamento}</dd></div>}
                 </dl>
               </section>
@@ -164,9 +193,11 @@ export function GavetaOs({ id, eu, pode, pessoas, onFechar, onMudou }) {
                 <section className="ed-bloco" aria-labelledby="os-campo-titulo">
                   <div className="ed-bloco-cab"><h3 className="ed-bloco-titulo" id="os-campo-titulo">No campo</h3></div>
                   <AvisoConcluida resultado={concluida} podeEncerrar={pode('ocorrencia.gerenciar')} />
-                  {executa && <AcoesExecucaoOs key={os.id} os={os} escrever={escrever} ocupado={ocupado} onConcluida={setConcluida} />}
+                  {executa && <AcoesExecucaoOs key={os.id} os={os} escrever={escrever} ocupado={ocupado} checklist={dados.checklist || null} onConcluida={setConcluida} onMudou={mudou} />}
                 </section>
               )}
+
+              <ChecklistEFotos os={os} checklist={dados.checklist} podeEnviar={executa && os.status === 'em_execucao'} podeRemover={despacha} onMudou={mudou} />
 
               {despacha && <AcoesDespachoOs key={`d-${os.id}`} os={os} pessoas={equipePossivel} escrever={escrever} ocupado={ocupado} />}
 
