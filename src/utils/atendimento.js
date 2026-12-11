@@ -441,6 +441,7 @@ export const CADASTROS = [
   { valor: 'classificacoes', rotulo: 'Classificações' },
   { valor: 'origens', rotulo: 'Origens' },
   { valor: 'sla', rotulo: 'Prazos (SLA)' },
+  { valor: 'checklists', rotulo: 'Checklists da OS' },
 ];
 
 /** "Troca de ONT" -> "troca_de_ont", unico na lista (a-z, 0-9, _; ate 40). */

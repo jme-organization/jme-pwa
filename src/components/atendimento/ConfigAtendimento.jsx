@@ -1,7 +1,8 @@
 // src/components/atendimento/ConfigAtendimento.jsx — cadastros do atendimento (so acesso total).
 //
 // Setores, tipos (com setor e prioridade padrao), classificacoes, origens e o
-// prazo (SLA) por prioridade. PUT /api/atendimento/config/:tipo com a `versao`
+// prazo (SLA) por prioridade, e o checklist por motivo de OS (ConfigChecklists).
+// PUT /api/atendimento/config/:tipo com a `versao`
 // lida: 409 versao = alguem gravou antes, a tela relê e recomeca do que o
 // servidor tem. Item NAO se apaga (o historico le o nome): tira-se com
 // "Ativo" desmarcado. So o item novo, ainda nao salvo, tem "Tirar".
@@ -10,6 +11,7 @@ import React, { useState } from 'react';
 import { api } from '../../api/client';
 import { avisar } from '../../utils/toast';
 import { configAtendimentoMudou } from '../../hooks/useAtendimentoEstado';
+import { ConfigChecklists } from './ConfigChecklists';
 import {
   PRIORIDADES, fmtHoras, idDoNome, itensParaSalvar, lerSla, problemaLista, rotuloPrioridade, textoErroAtd,
 } from '../../utils/atendimento';
@@ -162,6 +164,11 @@ function EditarSla({ config, msg, setMsg }) {
   );
 }
 
+function EditarChecklists({ config, msg, setMsg }) {
+  const [salvando, setSalvando] = useState(false);
+  return <ConfigChecklists config={config} msg={msg} salvando={salvando} Mensagem={Mensagem} onSalvar={(corpo) => salvar('checklists', corpo, { setMsg, setSalvando })} />;
+}
+
 export function ConfigAtendimento({ config, cadastro }) {
   // Rascunho nasce da versao lida: gravou (ou alguem gravou), recomeca do que o servidor tem.
   const chave = `${cadastro}-${config?.versoes?.[cadastro] ?? 0}`;
@@ -171,9 +178,9 @@ export function ConfigAtendimento({ config, cadastro }) {
   if (deQual !== cadastro) { setDeQual(cadastro); setMsg(null); }
   return (
     <section className="card card-pad a5-cfg" aria-label="Cadastros do atendimento">
-      {cadastro === 'sla'
-        ? <EditarSla key={chave} config={config} msg={msg} setMsg={setMsg} />
-        : <EditarLista key={chave} tipo={cadastro} config={config} msg={msg} setMsg={setMsg} />}
+      {cadastro === 'sla' && <EditarSla key={chave} config={config} msg={msg} setMsg={setMsg} />}
+      {cadastro === 'checklists' && <EditarChecklists config={config} msg={msg} setMsg={setMsg} />}
+      {cadastro !== 'sla' && cadastro !== 'checklists' && <EditarLista key={chave} tipo={cadastro} config={config} msg={msg} setMsg={setMsg} />}
     </section>
   );
 }
