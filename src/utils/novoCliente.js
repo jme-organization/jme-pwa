@@ -498,7 +498,7 @@ export function gravarRascunho(armazem, usuarioId, dados, agora = Date.now()) {
 
 /** Rascunho com algo digitado, ou null. Formato velho/quebrado/vencido e apagado. */
 export function lerRascunho(armazem, usuarioId, agora = Date.now()) {
-  let bruto = null;
+  let bruto;
   try { bruto = armazem.getItem(chaveRascunho(usuarioId)); } catch (_) { return null; }
   if (!bruto) return null;
   try {
