@@ -6,7 +6,8 @@
 // "Nosso cadastro" da aba Contrato (cadastro proprio, A1): os dois somem com o
 // backend antigo. Edicao por bloco (A3): Dados, Contrato e Conexao ganham os
 // blocos editaveis do nosso registro (components/edicao), e anotacao com
-// alerta vira faixa no topo da ficha, em qualquer aba.
+// alerta vira faixa no topo da ficha, em qualquer aba. Aba Atendimento (E1):
+// as ocorrencias do contrato, so com o atendimento novo ligado.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FiX, FiArrowRight, FiUserX } from 'react-icons/fi';
@@ -28,6 +29,8 @@ import { pode, PERM_AUDITORIA } from '../../utils/acesso';
 import { AbaResumo, SecaoOnu, SecaoBoletos } from './FichaSecoes';
 import { MenuFicha, FolhaRemover } from '../cadastroA5/RemoverCliente';
 import { avisar } from '../../utils/toast';
+import { useAtendimentoEstado } from '../../hooks/useAtendimentoEstado';
+import { OcorrenciasDaFicha } from '../atendimento/OcorrenciasDaFicha';
 
 const ID_ABAS_FICHA = 'cli-ficha';
 
@@ -94,7 +97,7 @@ function CabecalhoFicha({ ficha }) {
 // contrato que so existe no nosso cadastro (o SGP ainda nao o conhece).
 const ABAS_SO_SGP = ['onu', 'financeiro'];
 
-function ConteudoAba({ aba, ficha, id, edicao }) {
+function ConteudoAba({ aba, ficha, id, edicao, atendimento }) {
   switch (aba) {
     case 'dados': return <AbaDadosEdicao ficha={ficha} {...edicao} />;
     // Nosso registro (A1 status + A3 blocos) por cima; some com o backend antigo
@@ -103,6 +106,19 @@ function ConteudoAba({ aba, ficha, id, edicao }) {
     case 'conexao': return <AbaConexaoEdicao ficha={ficha} {...edicao} />;
     case 'onu': return <SecaoOnu ficha={ficha} id={id} />;
     case 'financeiro': return <SecaoBoletos financeiro={ficha.financeiro} />;
+    case 'atendimento': {
+      const nosso = edicao.cad?.estado === 'ok' ? edicao.cad.contrato : null;
+      return (
+        <OcorrenciasDaFicha
+          key={id}
+          contratoId={ficha.contrato?.id ?? id}
+          noCadastro={Boolean(nosso?.id)}
+          foraDoCadastro={edicao.cad?.estado === 'sumiu'}
+          nomeCliente={edicao.cad?.cliente?.nome || ficha.cliente?.nome || ''}
+          config={atendimento.config}
+        />
+      );
+    }
     case 'historico':
       return (
         <RegistrosAuditoria
@@ -166,6 +182,9 @@ export function FichaCliente({ id, aba = ABA_PADRAO, onAba = () => {}, onFechar 
   const eu = useEu();
   const podeFn = usePode();
   const verHistorico = Boolean(eu && !eu.backendAntigo && pode(eu, PERM_AUDITORIA));
+  // Aba Atendimento (E1): desligado (503), backend antigo (404) ou sem acesso, a aba nao existe.
+  const atendimento = useAtendimentoEstado(!eu?.backendAntigo);
+  const verAtendimento = atendimento.estado === 'ligado' && podeFn('ocorrencia.ver');
 
   // O nosso registro por tras da ficha (A3): uma leitura para todas as abas.
   const contratoId = data?.contrato?.id ?? null;
@@ -191,6 +210,7 @@ export function FichaCliente({ id, aba = ABA_PADRAO, onAba = () => {}, onFechar 
   const nome = (cad.estado === 'ok' && cad.cliente?.nome) || data?.cliente?.nome || data?.contrato?.nome;
   const abas = ABAS_FICHA
     .filter(o => verHistorico || o.valor !== 'historico')
+    .filter(o => verAtendimento || o.valor !== 'atendimento')
     .filter(o => !(ehCadastroProprio(data) && ABAS_SO_SGP.includes(o.valor)));
   const abaAtual = abas.some(o => o.valor === aba) ? aba : ABA_PADRAO;
 
@@ -245,7 +265,7 @@ export function FichaCliente({ id, aba = ABA_PADRAO, onAba = () => {}, onFechar 
               <button type="button" className="btn btn-fantasma btn-pequeno" onClick={refetch}>Tentar de novo</button>
             </div>
           )}
-          {data && <ConteudoAba aba={abaAtual} ficha={data} id={id} edicao={edicao} />}
+          {data && <ConteudoAba aba={abaAtual} ficha={data} id={id} edicao={edicao} atendimento={atendimento} />}
         </div>
         {removendo && clienteCad && (
           <FolhaRemover

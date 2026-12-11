@@ -22,6 +22,7 @@ let _delay = DELAY_INICIAL;
 let _jaAbriu = false;            // true depois da 1a abertura: as proximas sao reconexao
 const _porRecurso = new Map();   // recurso -> Set<callback>
 const _deStatus = new Set();     // callback(status)
+const _aoReconectar = new Set(); // callback() — so ouve, nao abre conexao
 
 // Ticket do SSE (Fase C do backend). Com SSE_PUBLICO=false o stream so abre com
 // `?t=<ticket>`: o EventSource nao manda header Authorization, entao o token
@@ -79,6 +80,7 @@ function abrir(url) {
       const unicos = new Set();
       _porRecurso.forEach(cbs => cbs.forEach(cb => unicos.add(cb)));
       unicos.forEach(cb => { try { cb(); } catch (_) { /* uma tela nao derruba as outras */ } });
+      _aoReconectar.forEach(cb => { try { cb(); } catch { /* idem */ } });
     }
     _jaAbriu = true;
   });
@@ -164,6 +166,39 @@ export function useStatusBot() {
   }, []);
 
   return status;
+}
+
+// Avisa quando o stream volta depois de cair (o servidor estava fora). Nao
+// conta como assinante: nao abre conexao sozinho, so pega carona na que existe.
+export function aoReconectarSse(cb) {
+  _aoReconectar.add(cb);
+  return () => { _aoReconectar.delete(cb); };
+}
+
+// "O recurso X mudou": chama `aoMudar` com debounce (trailing, com teto
+// `maxEsperaMs` desde o 1o evento da rajada). Para telas que nao cabem no
+// useSSEData — lista com cursor (a fila de ocorrencias), gaveta que rele um
+// registro. Tambem dispara na reconexao do stream (eventos perdidos enquanto
+// estava fora), pelo mesmo caminho do useSSEData.
+export function useAoMudarRecurso(recurso, aoMudar, { debounceMs = 0, maxEsperaMs = MAX_WAIT_MS, ativo = true } = {}) {
+  const cbRef = useRef(aoMudar);
+  useEffect(() => { cbRef.current = aoMudar; }, [aoMudar]);
+  useEffect(() => {
+    if (!ativo || !recurso) return undefined;
+    let timer = null;
+    let inicio = 0;
+    const disparar = () => { timer = null; inicio = 0; cbRef.current?.(); };
+    const aoEvento = debounceMs > 0
+      ? () => {
+        const agora = Date.now();
+        if (!inicio) inicio = agora;
+        clearTimeout(timer);
+        timer = setTimeout(disparar, Math.min(debounceMs, Math.max(0, maxEsperaMs - (agora - inicio))));
+      }
+      : disparar;
+    const cancelar = assinarRecurso(recurso, aoEvento);
+    return () => { clearTimeout(timer); cancelar(); };
+  }, [recurso, debounceMs, maxEsperaMs, ativo]);
 }
 
 // `recurso` aceita um nome ou uma lista deles: ha telas (a de alertas, por

@@ -28,7 +28,7 @@ describe('filtros <-> querystring', () => {
     expect(lerFiltros('ficha=9&aba=nao-existe').aba).toBe('resumo');
     expect(lerFiltros('ficha=9&aba=historico').aba).toBe('historico');
     expect(lerFiltros('aba=onu').aba).toBe('resumo');
-    expect(ABAS_FICHA.map(a => a.valor)).toEqual(['resumo', 'dados', 'contrato', 'conexao', 'onu', 'financeiro', 'historico']);
+    expect(ABAS_FICHA.map(a => a.valor)).toEqual(['resumo', 'dados', 'contrato', 'conexao', 'onu', 'financeiro', 'atendimento', 'historico']);
   });
 
   it('escreve só o que tem valor e mantém o resto', () => {

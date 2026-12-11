@@ -162,6 +162,27 @@ Stream SSE (Server-Sent Events) para atualizações em tempo real do dashboard.
 }
 ```
 
+### Atendimento — ocorrências (fatia E1)
+
+Contrato completo no `docs/API.md` do backend (seção "Ocorrências — atendimento novo"). Atrás da flag
+`ATENDIMENTO_V2_ENABLED`: desligada, tudo em `/api/atendimento` responde **503** `atendimento_desligado`;
+backend antigo responde **404**. Nos dois casos o painel esconde o atendimento novo e a conversa mantém o
+"Virar chamado" (`POST /api/conversas/:numero/chamado`).
+
+O que o painel usa:
+
+| Método | Rota | Onde |
+|---|---|---|
+| GET | `/api/atendimento/config` | porta da fatia (200 = ligado) e cadastros dos formulários; guardado 60 s por sessão |
+| PUT | `/api/atendimento/config/:tipo` | `/painel/atendimento/config` (`{ versao, itens }` ou, no `sla`, `{ versao, valores }`) |
+| GET | `/api/atendimento/ocorrencias` | fila e aba Atendimento da ficha: `status` (ou `em_aberto`), `setor`, `prioridade`, `responsavel_id`, `contrato_id`, `atrasadas=1`, `pop`, `limite`, `cursor` (= `proximo` da página anterior) |
+| POST | `/api/atendimento/ocorrencias` | abrir (fila, ficha, conversa com `origem: 'whatsapp'` + `conversa_numero`); `chave` de idempotência por folha aberta |
+| GET | `/api/atendimento/ocorrencias/:id` | gaveta da ocorrência (+ `eventos`) |
+| POST | `/api/atendimento/ocorrencias/:id/status` · `/responsavel` · `/comentarios` | ações da gaveta (`versao`; comentário com `chave`) |
+| PATCH | `/api/atendimento/ocorrencias/:id` | classificar (`versao`) |
+
+**SSE:** evento `update` com `recurso: 'ocorrencias'` — a fila relê a 1ª página com 30 s de espera, a gaveta com 10 s.
+
 ## Tipos de Cobrança
 
 | Tipo | Descrição | Timing |
