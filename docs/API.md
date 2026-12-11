@@ -221,6 +221,15 @@ próximo toque usa a versão nova. O texto de concluir e de pendente fica no `lo
 | `reconquista` | Reconquista | D+7 |
 | `reconquista_final` | Reconquista Final | D+10 |
 
+## Assistente: ações com confirmação
+
+Com `IA_ACOES_ENABLED` no servidor, `POST /api/ia/chat` pode trazer `acao_pendente: { id, resumo, expira_em }`
+(sem a flag o campo não existe). O painel mostra o `resumo` e chama, com timeout de 45 s e sem corpo:
+
+- `POST /api/ia/acoes/:id/confirmar` e `POST /api/ia/acoes/:id/cancelar` — 200 `{ ok, mensagem, acao }`.
+- Recusas mantêm o status do botão: 403 `precisa_permissao`/`outra_pessoa`, 409 `expirada`/`ja_<estado>`/`acao_alterada`,
+  429 `limite`, 503 `ia_acoes_desligada`, 502 `execucao_falhou`. Nenhuma derruba a sessão.
+
 ## Erros Comuns
 
 | Código | Descrição |
