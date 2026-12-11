@@ -11,7 +11,7 @@ import {
   FiSend, FiAlertTriangle, FiClock, FiBookOpen, FiRefreshCw,
   FiUsers, FiMessageSquare, FiUserX, FiUserPlus, FiClipboard,
   FiFileText, FiPackage, FiChevronsLeft, FiChevronsRight, FiActivity, FiShield,
-  FiShare2, FiTrendingUp, FiSliders, FiList, FiInbox,
+  FiShare2, FiTrendingUp, FiSliders, FiList, FiInbox, FiBriefcase, FiMapPin,
 } from 'react-icons/fi';
 import { useEu } from '../contexts/AuthContext';
 import { podeVerRota } from '../utils/acesso';
@@ -21,6 +21,7 @@ import { podeVerRota } from '../utils/acesso';
 // achar cliente, olhar a rede, atender, cobrar; o que se configura uma vez
 // fica em Sistema. `precisaCadastro` = so com o cadastro proprio ligado no
 // servidor; `precisaAtendimento` = so com o atendimento novo (fatia E1) ligado;
+// `precisaOs` = so com as ordens de servico (fatia E2) ligadas;
 // `contaPedidos` = numero de pedidos de permissao esperando.
 export const GRUPOS = [
   {
@@ -56,6 +57,9 @@ export const GRUPOS = [
       { to: '/conversas', rotulo: 'Conversas', Icone: FiMessageCircle, contagem: 'conversasNaoLidas', busca: 'atendimentos whatsapp mensagens' },
       // Fatia E1: ocorrencias com protocolo. Os chamados antigos ficam ate a virada da E5.
       { to: '/painel/atendimento', rotulo: 'Ocorrências', Icone: FiInbox, precisaAtendimento: true, exato: true, busca: 'atendimento protocolo reclamacao fila' },
+      // Fatia E2: a OS nasce da ocorrencia; aqui o despacho e a agenda, e a lista do tecnico no celular.
+      { to: '/painel/os', rotulo: 'Ordens de serviço', Icone: FiBriefcase, precisaOs: true, exato: true, busca: 'os visita tecnico despacho agenda' },
+      { to: '/painel/minhas-os', rotulo: 'Minhas OS', Icone: FiMapPin, precisaOs: true, exato: true, busca: 'os hoje campo tecnico visita' },
       { to: '/chamados', rotulo: 'Chamados', Icone: FiTool, contagem: 'chamadosAbertos' },
       // Instalacoes + visitas tecnicas (eram duas telas).
       { to: '/agenda', rotulo: 'Agenda', Icone: FiCalendar, busca: 'instalacoes instalacao visitas agendamentos' },
@@ -102,10 +106,11 @@ export function rotuloDaRota(pathname) {
 // Grupos com o que a pessoa enxerga; grupo vazio some. Sem perfil (teste
 // isolado) = tudo menos Equipe, que depende das rotas novas do backend.
 // Itens do cadastro proprio e do atendimento novo so aparecem com eles ligados no servidor.
-export function gruposVisiveis(eu, { cadastroLigado = false, atendimentoLigado = false } = {}) {
+export function gruposVisiveis(eu, { cadastroLigado = false, atendimentoLigado = false, osLigado = false } = {}) {
   const ve = (item) => {
     if (item.precisaCadastro && !cadastroLigado) return false;
     if (item.precisaAtendimento && !atendimentoLigado) return false;
+    if (item.precisaOs && !osLigado) return false;
     if (item.to === '/painel/equipe') return Boolean(eu && !eu.backendAntigo && podeVerRota(eu, item.to));
     return !eu || podeVerRota(eu, item.to);
   };
@@ -114,7 +119,7 @@ export function gruposVisiveis(eu, { cadastroLigado = false, atendimentoLigado =
     .filter(g => g.itens.length);
 }
 
-export function Sidebar({ recolhida, onAlternarRecolhida, onNavegar, alertas, cadastroLigado = false, atendimentoLigado = false, pedidosPendentes = 0 }) {
+export function Sidebar({ recolhida, onAlternarRecolhida, onNavegar, alertas, cadastroLigado = false, atendimentoLigado = false, osLigado = false, pedidosPendentes = 0 }) {
   const eu = useEu();
   const contagem = (chave, contaPedidos) => {
     if (contaPedidos) return pedidosPendentes > 0 ? pedidosPendentes : null;
@@ -134,7 +139,7 @@ export function Sidebar({ recolhida, onAlternarRecolhida, onNavegar, alertas, ca
       </NavLink>
 
       <nav className="sidebar-nav">
-        {gruposVisiveis(eu, { cadastroLigado, atendimentoLigado }).map(grupo => (
+        {gruposVisiveis(eu, { cadastroLigado, atendimentoLigado, osLigado }).map(grupo => (
           <div className="sidebar-grupo" key={grupo.titulo}>
             <div className="sidebar-grupo-titulo">{grupo.titulo}</div>
             {grupo.itens.map(({ to, rotulo, Icone, exato, contagem: chave, contaPedidos }) => {

@@ -9,7 +9,9 @@ import { usePopSelecionado } from './hooks/usePopSelecionado';
 import { usePedidosPendentes } from './hooks/usePedidosPendentes';
 import { useCadastroEstado } from './hooks/useCadastroEstado';
 import { useAtendimentoEstado } from './hooks/useAtendimentoEstado';
+import { useOsEstado } from './hooks/useOsEstado';
 import { POPS_FILTRO, ehAtalhoBusca, estadoWhatsapp, temPop } from './utils/painel';
+import { urlSondaOs } from './utils/os';
 import { PagePainel } from './pages/painel';
 import { PageClientesGestao } from './pages/clientesGestao';
 import { PageRede } from './pages/rede';
@@ -20,6 +22,8 @@ import { PageNovoCliente } from './pages/novoCliente';
 import { PageReajuste } from './pages/reajuste';
 import { PageAtendimento } from './pages/atendimento';
 import { PageAtendimentoConfig } from './pages/atendimentoConfig';
+import { PageOs } from './pages/os';
+import { PageMinhasOs } from './pages/minhasOs';
 import { Topbar } from './components/Topbar';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ThemeProvider } from './contexts/ThemeContext';
@@ -89,6 +93,8 @@ function Shell({ status, alertas }) {
   const cadastroLigado = cadastro.estado === 'ligado';
   // Atendimento novo (E1): 503/404/403 = o menu e o Ctrl+K ficam como eram.
   const atendimentoLigado = useAtendimentoEstado(!eu?.backendAntigo).estado === 'ligado';
+  // OS (E2): 404 `os_desligada` = os itens de OS nao aparecem; as ocorrencias seguem.
+  const osLigado = useOsEstado(eu && !eu.backendAntigo ? urlSondaOs((p) => podeEu(eu, p)) : null).estado === 'ligado';
   const [buscaAberta, setBuscaAberta] = useState(false);
   const fecharBusca = useCallback(() => setBuscaAberta(false), []);
   const [recolhida, setRecolhida] = useState(() => {
@@ -140,6 +146,7 @@ function Shell({ status, alertas }) {
           alertas={alertas}
           cadastroLigado={cadastroLigado}
           atendimentoLigado={atendimentoLigado}
+          osLigado={osLigado}
           pedidosPendentes={pedidosPendentes}
         />
 
@@ -170,7 +177,7 @@ function Shell({ status, alertas }) {
           </main>
         </div>
       </div>
-      <BuscaRapida aberto={buscaAberta} onFechar={fecharBusca} cadastroLigado={cadastroLigado} atendimentoLigado={atendimentoLigado} />
+      <BuscaRapida aberto={buscaAberta} onFechar={fecharBusca} cadastroLigado={cadastroLigado} atendimentoLigado={atendimentoLigado} osLigado={osLigado} />
     </>
   );
 }
@@ -200,6 +207,10 @@ function AppContent() {
           {/* Fatia E1: fila de ocorrencias e os cadastros dela (a tela diz quando o atendimento novo esta desligado). */}
           <Route path="/painel/atendimento" element={<PageAtendimento />} />
           <Route path="/painel/atendimento/config" element={<PageAtendimentoConfig />} />
+          {/* Fatia E2: ordens de servico (despacho) e a Minhas OS do tecnico no celular. */}
+          <Route path="/painel/os" element={<PageOs />} />
+          <Route path="/painel/minhas-os" element={<PageMinhasOs />} />
+          <Route path="/minhas-os" element={<Navigate to="/painel/minhas-os" replace />} />
           <Route path="/boas-vindas" element={<PageBoasVindas />} />
           <Route path="/chamados" element={<PageChamados />} />
           <Route path="/conversas" element={<PageConversas />} />

@@ -100,6 +100,9 @@ export const PERM_DA_ROTA = {
   // Fila de ocorrencias (fatia E1); os cadastros dela sao so de acesso total.
   '/painel/atendimento': 'ocorrencia.ver',
   '/painel/atendimento/config': 'atendimento.configurar',
+  // Ordens de servico (fatia E2): a lista e de quem ve ou despacha; a Minhas OS, de quem executa.
+  '/painel/os': ['os.ver'],
+  '/painel/minhas-os': 'os.executar',
   '/conversas': 'atendimento.ver',
   '/qr': 'bot.configurar',
   '/chamados': 'atendimento.ver',
