@@ -11,9 +11,9 @@ import { podeVerRota } from '../../utils/acesso';
 
 // Atalhos de tela = o proprio menu (antes era uma lista a parte, que ja tinha
 // divergido: "Atendimentos", "/onus"). Mesmas regras de quem ve o que.
-export const DESTINOS = GRUPOS.flatMap(g => g.itens.map(({ to, rotulo, precisaCadastro, precisaAtendimento, busca = '' }) => ({ to, rotulo, precisaCadastro, precisaAtendimento, busca })));
+export const DESTINOS = GRUPOS.flatMap(g => g.itens.map(({ to, rotulo, precisaCadastro, precisaAtendimento, precisaOs, busca = '' }) => ({ to, rotulo, precisaCadastro, precisaAtendimento, precisaOs, busca })));
 
-export function BuscaRapida({ aberto, onFechar, cadastroLigado = false, atendimentoLigado = false }) {
+export function BuscaRapida({ aberto, onFechar, cadastroLigado = false, atendimentoLigado = false, osLigado = false }) {
   const [q, setQ] = useState('');
   const [clientes, setClientes] = useState([]);
   const [buscando, setBuscando] = useState(false);
@@ -58,9 +58,10 @@ export function BuscaRapida({ aberto, onFechar, cadastroLigado = false, atendime
     return DESTINOS
       .filter(d => !d.precisaCadastro || cadastroLigado)
       .filter(d => !d.precisaAtendimento || atendimentoLigado)
+      .filter(d => !d.precisaOs || osLigado)
       .filter(d => !eu || (d.to === '/painel/equipe' ? !eu.backendAntigo && podeVerRota(eu, d.to) : podeVerRota(eu, d.to)))
       .filter(d => !alvo || removerAcentos(`${d.rotulo} ${d.busca}`.toLowerCase()).includes(alvo));
-  }, [q, cadastroLigado, atendimentoLigado, eu]);
+  }, [q, cadastroLigado, atendimentoLigado, osLigado, eu]);
 
   if (!aberto) return null;
 

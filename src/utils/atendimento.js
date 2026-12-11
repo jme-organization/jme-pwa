@@ -281,6 +281,8 @@ function valorCampo(campo, v, cfg) {
   return String(v);
 }
 
+const ROTULO_EVENTO_OS = { gerada: 'Gerou uma OS', concluida: 'OS concluída', cancelada: 'OS cancelada' };
+
 /** Evento -> { titulo, texto, nota }. `nota`: entrou depois de fechada. */
 export function descreverEvento(ev, cfg) {
   const e = ev || {};
@@ -300,6 +302,8 @@ export function descreverEvento(ev, cfg) {
     }
     case 'nota_interna': return { titulo: 'Nota interna (depois de fechada)', texto: e.texto || null, nota: true };
     case 'comentario': return { titulo: 'Comentário', texto: e.texto || null, nota: false };
+    // Fatia E2: a OS desta ocorrencia mudou (gerada, concluida, cancelada).
+    case 'os': return { titulo: ROTULO_EVENTO_OS[e.os_evento] || `OS: ${e.os_evento || 'mudou'}`, texto: e.texto || null, nota: false };
     default: return { titulo: e.tipo ? String(e.tipo) : 'Registro', texto: e.texto || null, nota: false };
   }
 }

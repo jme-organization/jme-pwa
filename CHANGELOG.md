@@ -5,6 +5,12 @@ Todas as mudanças relevantes deste projeto. Formato baseado em
 
 ## [Não lançado]
 
+## [1.24.0] - 2026-12-10
+
+### Adicionado
+
+- **Ordem de serviço (fatia E2 do atendimento)**: `/painel/os` com lista e agenda de 7 dias por técnico, gaveta com despacho (agendar, reagendar, equipe, cancelar), aviso ao cliente com prévia, comentários e linha do tempo; **Minhas OS** (`/painel/minhas-os`) para o técnico no celular, com a caminho, check-in, pendente e concluir; "Gerar OS" na gaveta da ocorrência. Tudo some com a OS desligada no servidor (#9)
+
 ## [1.23.0] - 2026-12-10
 
 ### Adicionado

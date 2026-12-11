@@ -183,6 +183,33 @@ O que o painel usa:
 
 **SSE:** evento `update` com `recurso: 'ocorrencias'` — a fila relê a 1ª página com 30 s de espera, a gaveta com 10 s.
 
+### Atendimento — ordens de serviço (fatia E2)
+
+Contrato completo no `docs/API.md` do backend (seção "Ordens de serviço — atendimento novo"). Atrás da flag
+`OS_ENABLED`: desligada, toda rota de OS responde **404** `os_desligada` antes da porta de permissão (com
+`ATENDIMENTO_V2_ENABLED` desligada, **503**). Nos dois casos o painel esconde menu, Ctrl+K e o bloco de OS da
+gaveta da ocorrência; as ocorrências seguem iguais. Não há rota de "config" da OS: a porta é uma sonda
+(`GET /api/atendimento/os?limite=1` para quem tem `os.ver`/`os.despachar`, `GET /os/minhas` para quem só
+executa), guardada 60 s por sessão. 400 (ex.: `pops_demais`) ou 403 com permissão nomeada = ligada.
+
+| Método | Rota | Onde |
+|---|---|---|
+| GET | `/api/atendimento/os` | `/painel/os` (lista e agenda de 7 dias com `de`+`ate`), bloco da ocorrência (`ocorrencia_id`): `status` (ou `em_aberto`), `motivo`, `tecnico_id`, `pop`, `limite`, `cursor` |
+| GET | `/api/atendimento/os/minhas` | `/painel/minhas-os` (técnico no celular) |
+| GET | `/api/atendimento/os/tecnicos?pop=` | quem pode entrar na equipe (`os.despachar`; `pop` = POP da OS ou do topo). 404 sem `os_desligada` (backend antigo): usa os técnicos das OS já carregadas |
+| GET | `/api/atendimento/os/:id` | gaveta da OS (`?os=<id>`, + `eventos`) |
+| POST | `/api/atendimento/ocorrencias/:id/os` | "Gerar OS" na gaveta da ocorrência (`chave`); mostra a `sobreposicao` |
+| POST | `/api/atendimento/os/:id/agendar` · `/atribuir` · `/cancelar` | despacho na gaveta (`versao`); `sobreposicao` vira aviso, nunca bloqueio |
+| POST | `/api/atendimento/os/:id/a-caminho` · `/checkin` · `/pendente` · `/concluir` | execução (`versao`); `geo` só no check-in e no check-out, pedido ao navegador no toque; negado = `motivo_sem_gps` |
+| POST | `/api/atendimento/os/:id/comentarios` | comentário (`chave`) |
+| GET | `/api/atendimento/os/:id/aviso?modelo=` | prévia do aviso: mostra só os `modelos` que a resposta permite |
+| POST | `/api/atendimento/os/:id/avisar` | envia o aviso (`chave` por modelo+texto; 502/503 tenta de novo com a mesma) |
+
+409 `versao` devolve `atual`: a folha fica aberta com o texto digitado, mostra o status e a versão nova, e o
+próximo toque usa a versão nova. O texto de concluir e de pendente fica no `localStorage` até gravar.
+
+**SSE:** evento `update` com `recurso: 'os'` — lista e Minhas OS releem com 30 s de espera, a gaveta com 10 s.
+
 ## Tipos de Cobrança
 
 | Tipo | Descrição | Timing |
