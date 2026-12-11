@@ -1,7 +1,8 @@
 // src/components/assistente/Assistente.jsx — F-37: assistente de IA no painel.
 //
 // Lancador na topbar (icone + "Assistente") que abre uma gaveta lateral de chat.
-// SO CONSULTA: o backend (POST /api/ia/chat) so le; aqui nao existe botao de acao.
+// Com IA_ACOES_ENABLED no servidor a resposta pode trazer `acao_pendente`: vira um
+// cartao com Confirmar/Cancelar (CartaoAcao). Sem o campo, o chat so consulta.
 // So aparece para quem tem `ia.usar` (dono e administrador) — quem barra e o backend.
 // Desligado no servidor (GET /api/ia/estado -> ligada:false): a gaveta explica e o
 // campo fica travado. A conversa (mensagens, "pensando", erro) mora no lancador,
@@ -13,6 +14,8 @@ import { createPortal } from 'react-dom';
 import { FiMessageSquare, FiSend, FiX } from 'react-icons/fi';
 import { api } from '../../api/client';
 import { usePode } from '../../contexts/AuthContext';
+import { erroDaAcao, TIMEOUT_ACAO_MS } from '../../utils/acaoIa';
+import { CartaoAcao } from './CartaoAcao';
 
 // A IA pode encadear ate 6 consultas (SGP ao vivo, OLT): leva mais que os 10 s padrao.
 const TIMEOUT_CHAT_MS = 90000;
@@ -54,17 +57,54 @@ export function useConversa() {
   const [erro, setErro] = useState(null);               // { texto, pergunta }
   const [desligado, setDesligado] = useState(null);     // mensagem quando o chat respondeu ia_desligada
   const ocupado = useRef(false);
+  const emVoo = useRef(new Set());                      // ids de acao com chamada em andamento
+
+  const mudarAcao = useCallback((id, patch) => {
+    setMensagens((l) => l.map((m) => (m.acao?.id === id ? { ...m, acao: { ...m.acao, ...patch } } : m)));
+  }, []);
+
+  const decidir = useCallback(async (id, verbo) => {
+    if (emVoo.current.has(id)) return;                  // uma chamada so por vez
+    emVoo.current.add(id);
+    mudarAcao(id, { estado: verbo === 'confirmar' ? 'confirmando' : 'cancelando', aviso: null });
+    try {
+      const r = await api.post(`/api/ia/acoes/${encodeURIComponent(id)}/${verbo}`, {}, TIMEOUT_ACAO_MS);
+      if (verbo === 'confirmar') {
+        mudarAcao(id, { estado: 'executada' });
+        setMensagens((l) => [...l, { autor: 'ia', texto: r?.mensagem || 'Ação executada.', ferramentas: [] }]);
+      } else {
+        mudarAcao(id, { estado: 'cancelada' });
+      }
+    } catch (e) {
+      const { texto, final } = erroDaAcao(e);
+      mudarAcao(id, { estado: final ? 'encerrada' : 'aberta', aviso: texto });
+    } finally {
+      emVoo.current.delete(id);
+    }
+  }, [mudarAcao]);
+
+  const confirmar = useCallback((id) => decidir(id, 'confirmar'), [decidir]);
+  const cancelar = useCallback((id) => decidir(id, 'cancelar'), [decidir]);
 
   const enviar = useCallback(async (pergunta, { repetir = false } = {}) => {
     const t = String(pergunta || '').trim();
     if (!t || ocupado.current) return false;
     ocupado.current = true;
     setErro(null);
-    if (!repetir) setMensagens((l) => [...l, { autor: 'eu', texto: t }]);
+    // Mensagem nova cancela a acao aberta (o servidor cancela a pendente).
+    const cancelaAberta = (m) => (m.acao?.estado === 'aberta' ? { ...m, acao: { ...m.acao, estado: 'cancelada', aviso: null } } : m);
+    setMensagens((l) => {
+      const base = l.map(cancelaAberta);
+      return repetir ? base : [...base, { autor: 'eu', texto: t }];
+    });
     setPensando(true);
     try {
       const r = await api.post('/api/ia/chat', { texto: t }, TIMEOUT_CHAT_MS);
-      setMensagens((l) => [...l, { autor: 'ia', texto: r?.resposta || 'Sem resposta.', ferramentas: r?.ferramentas || [] }]);
+      const p = r?.acao_pendente;
+      const acao = p && p.id && p.resumo
+        ? { id: String(p.id), resumo: String(p.resumo), expira_em: p.expira_em, estado: 'aberta', aviso: null }
+        : null;
+      setMensagens((l) => [...l, { autor: 'ia', texto: r?.resposta || 'Sem resposta.', ferramentas: r?.ferramentas || [], ...(acao && { acao }) }]);
     } catch (e) {
       const { texto: msg, desligou } = erroDoChat(e);
       if (desligou) setDesligado(msg);
@@ -76,10 +116,10 @@ export function useConversa() {
     return true;
   }, []);
 
-  return { mensagens, pensando, erro, desligado, enviar };
+  return { mensagens, pensando, erro, desligado, enviar, confirmar, cancelar };
 }
 
-function Mensagem({ m }) {
+function Mensagem({ m, onConfirmar, onCancelar }) {
   if (m.autor === 'eu') {
     return <div className="ia-msg ia-msg--eu">{m.texto}</div>;
   }
@@ -88,6 +128,9 @@ function Mensagem({ m }) {
     <div className="ia-msg ia-msg--ia">
       {m.texto}
       {fontes.length > 0 && <div className="ia-msg-fonte">Consultou: {fontes.join(', ')}</div>}
+      {m.acao && (
+        <CartaoAcao acao={m.acao} onConfirmar={() => onConfirmar(m.acao.id)} onCancelar={() => onCancelar(m.acao.id)} />
+      )}
     </div>
   );
 }
@@ -168,7 +211,7 @@ export function GavetaAssistente({ onFechar, conversa }) {
             </div>
           )}
 
-          {mensagens.map((m, i) => <Mensagem key={i} m={m} />)}
+          {mensagens.map((m, i) => <Mensagem key={i} m={m} onConfirmar={conversa.confirmar} onCancelar={conversa.cancelar} />)}
 
           {pensando && (
             <div className="ia-pensando" role="status">
