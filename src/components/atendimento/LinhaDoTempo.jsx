@@ -7,6 +7,8 @@
 // a pessoa toca de novo (aqui e seguro: comentario nao muda estado).
 // Em ocorrencia encerrada/cancelada o texto vira "nota interna" e nao reabre:
 // a tela diz isso antes do toque.
+//
+// A OS (fatia E2) usa os mesmos dois: `url` do comentario e `descrever` do evento.
 import React, { useRef, useState } from 'react';
 import { api } from '../../api/client';
 import { novaChave } from '../../utils/acoesRede';
@@ -15,7 +17,7 @@ import { descreverEvento, fmtQuando, textoErroAtd, TEXTO_MAX } from '../../utils
 const TIMEOUT_MS = 20000;
 const chaveNova = () => `cm-${novaChave()}`;
 
-export function Comentar({ oc, onGravou }) {
+export function Comentar({ oc, onGravou, url, idCampo = 'atd-comentario', alvo = 'ocorrência' }) {
   const [texto, setTexto] = useState('');
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState('');
@@ -30,7 +32,7 @@ export function Comentar({ oc, onGravou }) {
     setEnviando(true);
     setErro('');
     try {
-      await api.post(`/api/atendimento/ocorrencias/${encodeURIComponent(oc.id)}/comentarios`, { chave: chave.current, texto: t }, TIMEOUT_MS);
+      await api.post(url || `/api/atendimento/ocorrencias/${encodeURIComponent(oc.id)}/comentarios`, { chave: chave.current, texto: t }, TIMEOUT_MS);
       chave.current = null;
       setTexto('');
       onGravou?.();
@@ -49,11 +51,11 @@ export function Comentar({ oc, onGravou }) {
   return (
     <form className="ed-anotar" onSubmit={enviar} {...(texto.trim() ? { 'data-edicao-aberta': '' } : {})}>
       <div className="wiz-campo">
-        <label className="wiz-rotulo" htmlFor="atd-comentario">{fechada ? 'Nota interna' : 'Comentário'}</label>
-        <textarea id="atd-comentario" className="entrada" rows={2} maxLength={TEXTO_MAX} value={texto} onChange={(e) => setTexto(e.target.value)}
-          placeholder={fechada ? 'Algo a registrar depois de fechada' : 'O que foi feito, o que o cliente disse…'} aria-describedby="atd-comentario-dica" />
-        <div className="wiz-dica" id="atd-comentario-dica">
-          {fechada ? 'A ocorrência está fechada: a nota entra na linha do tempo e não reabre.' : 'Só a equipe vê. Não se apaga nem se edita.'}
+        <label className="wiz-rotulo" htmlFor={idCampo}>{fechada ? 'Nota interna' : 'Comentário'}</label>
+        <textarea id={idCampo} className="entrada" rows={2} maxLength={TEXTO_MAX} value={texto} onChange={(e) => setTexto(e.target.value)}
+          placeholder={fechada ? 'Algo a registrar depois de fechada' : 'O que foi feito, o que o cliente disse…'} aria-describedby={`${idCampo}-dica`} />
+        <div className="wiz-dica" id={`${idCampo}-dica`}>
+          {fechada ? `A ${alvo} está fechada: a nota entra na linha do tempo e não reabre.` : 'Só a equipe vê. Não se apaga nem se edita.'}
         </div>
       </div>
       {erro && <div className="aviso aviso-erro mb-2" role="alert"><span className="aviso-corpo">{erro}</span></div>}
@@ -66,14 +68,14 @@ export function Comentar({ oc, onGravou }) {
   );
 }
 
-export function LinhaDoTempo({ eventos, cortados, config }) {
+export function LinhaDoTempo({ eventos, cortados, config, descrever = descreverEvento }) {
   const lista = Array.isArray(eventos) ? [...eventos].reverse() : [];
   if (!lista.length) return <p className="cli-nota">Nada registrado ainda.</p>;
   return (
     <>
       <ol className="ed-anotacoes" aria-label="Linha do tempo, mais novo primeiro">
         {lista.map((ev, i) => {
-          const d = descreverEvento(ev, config);
+          const d = descrever(ev, config);
           return (
             <li key={ev.id || i} className="ed-anotacao">
               <div className="ed-anotacao-cab">

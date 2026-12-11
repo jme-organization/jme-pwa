@@ -20,6 +20,7 @@ import {
 } from '../../utils/atendimento';
 import { AcoesOcorrencia, usePessoasAtendimento } from './AcoesOcorrencia';
 import { Comentar, LinhaDoTempo } from './LinhaDoTempo';
+import { OsDaOcorrencia } from '../os/OsDaOcorrencia';
 
 const ESPERA_SSE_MS = 10000;
 
@@ -39,7 +40,7 @@ function useOcorrencia(id) {
 }
 
 // Foco preso na gaveta (Tab circula), Escape fecha — como a ficha do cliente.
-function usePrenderFoco(aside, aoFechar) {
+export function usePrenderFoco(aside, aoFechar) {
   const fechar = useRef(aoFechar);
   useEffect(() => { fechar.current = aoFechar; }, [aoFechar]);
   useEffect(() => {
@@ -182,6 +183,9 @@ export function GavetaOcorrencia({ id, config, eu, pode, onFechar, onMudou }) {
               {gerencia && oc.em_aberto !== false && (
                 <AcoesOcorrencia key={oc.id} oc={oc} config={config} eu={eu} pessoas={pessoas} escrever={escrever} ocupado={ocupado} />
               )}
+
+              {/* Fatia E2: as OS da ocorrencia e o "Gerar OS" (some com as OS desligadas). */}
+              <OsDaOcorrencia key={`os-${oc.id}`} oc={oc} eu={eu} pode={pode} onGerada={reler} />
 
               <section className="ed-bloco" aria-labelledby="atd-tempo-titulo">
                 <div className="ed-bloco-cab"><h3 className="ed-bloco-titulo" id="atd-tempo-titulo">Linha do tempo</h3></div>
