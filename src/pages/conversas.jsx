@@ -15,6 +15,8 @@ import { fmtTel, paraData } from '../utils/formatadores';
 import { api } from '../api/client';
 import { usePode } from '../contexts/AuthContext';
 import { ChamadoDaConversa, chamadoDaConversa } from '../components/chamados/ChamadoDaConversa';
+import { BotaoAbrirOcorrencia, useAbrirOcorrenciaDisponivel } from '../components/atendimento/BotaoAbrirOcorrencia';
+import { origemDaConversa, telefoneDaConversa } from '../utils/atendimento';
 
 const horaCurta = (valor) => {
   const d = paraData(valor);
@@ -56,6 +58,16 @@ export function PageConversas() {
   const chamadosProntos = Array.isArray(chamadosData) && !erroChamados;
   const [abrindoChamado, setAbrindoChamado] = useState(false);
   const chamadoAtual = chamadoDaConversa(chamadosData, conversaAtual?.numero);
+  // Atendimento novo (E1) ligado e com `ocorrencia.abrir`: a conversa abre
+  // OCORRENCIA (origem whatsapp) no lugar de chamado, para as duas filas nao se
+  // misturarem. Desligado (503), backend antigo (404) ou sem a permissao: o
+  // "Virar chamado" de antes, igual. O chamado ativo que ja existe continua
+  // aparecendo (com Assumir/Fechar) ate a migracao da E5. Enquanto o estado
+  // nao chegou (ou falhou e esta tentando de novo), NENHUM dos dois botoes: o
+  // "Virar chamado" criaria chamado velho com a fatia nova ligada.
+  const { disponivel: ocorrenciaNova, atd } = useAbrirOcorrenciaDisponivel();
+  const estadoAtdIncerto = atd.estado === 'carregando' || atd.estado === 'erro';
+  const origemConversa = origemDaConversa(atd.config);
 
   const carregarMensagens = useCallback(async (numero, { silencioso = false } = {}) => {
     if (!numero) return;
@@ -263,7 +275,16 @@ export function PageConversas() {
                       Abrir ficha
                     </button>
                   )}
-                  {chamadosProntos && !chamadoAtual && (
+                  {estadoAtdIncerto ? null : ocorrenciaNova ? (
+                    <BotaoAbrirOcorrencia
+                      key={conversaAtual.numero}
+                      fixa
+                      className="btn btn-alerta btn-pequeno"
+                      vinculo={{ ...(origemConversa ? { origem: origemConversa } : {}), conversa_numero: conversaAtual.numero }}
+                      inicial={{ contato_nome: conversaAtual.cliente_nome || conversaAtual.nome_contato || '', contato_telefone: telefoneDaConversa(conversaAtual.numero) }}
+                      alvo={`Conversa com ${conversaAtual.cliente_nome || conversaAtual.nome_contato || fmtTel(conversaAtual.numero)}. Escolha o cliente para a ocorrência entrar no POP dele.`}
+                    />
+                  ) : chamadosProntos && !chamadoAtual && (
                     <button type="button" className="btn btn-alerta btn-pequeno" onClick={abrirChamado} disabled={abrindoChamado}>
                       <FiTool /> Virar chamado
                     </button>

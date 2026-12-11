@@ -8,6 +8,7 @@ import { BuscaRapida } from './components/cockpit/BuscaRapida';
 import { usePopSelecionado } from './hooks/usePopSelecionado';
 import { usePedidosPendentes } from './hooks/usePedidosPendentes';
 import { useCadastroEstado } from './hooks/useCadastroEstado';
+import { useAtendimentoEstado } from './hooks/useAtendimentoEstado';
 import { POPS_FILTRO, ehAtalhoBusca, estadoWhatsapp, temPop } from './utils/painel';
 import { PagePainel } from './pages/painel';
 import { PageClientesGestao } from './pages/clientesGestao';
@@ -17,6 +18,8 @@ import { PageCadastro } from './pages/cadastro';
 import { PageCadastroConfig } from './pages/cadastroConfig';
 import { PageNovoCliente } from './pages/novoCliente';
 import { PageReajuste } from './pages/reajuste';
+import { PageAtendimento } from './pages/atendimento';
+import { PageAtendimentoConfig } from './pages/atendimentoConfig';
 import { Topbar } from './components/Topbar';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ThemeProvider } from './contexts/ThemeContext';
@@ -84,6 +87,8 @@ function Shell({ status, alertas }) {
   // Backend antigo nao tem /api/cadastro: nem pergunta.
   const cadastro = useCadastroEstado(!eu?.backendAntigo);
   const cadastroLigado = cadastro.estado === 'ligado';
+  // Atendimento novo (E1): 503/404/403 = o menu e o Ctrl+K ficam como eram.
+  const atendimentoLigado = useAtendimentoEstado(!eu?.backendAntigo).estado === 'ligado';
   const [buscaAberta, setBuscaAberta] = useState(false);
   const fecharBusca = useCallback(() => setBuscaAberta(false), []);
   const [recolhida, setRecolhida] = useState(() => {
@@ -134,6 +139,7 @@ function Shell({ status, alertas }) {
           onNavegar={fecharGaveta}
           alertas={alertas}
           cadastroLigado={cadastroLigado}
+          atendimentoLigado={atendimentoLigado}
           pedidosPendentes={pedidosPendentes}
         />
 
@@ -164,7 +170,7 @@ function Shell({ status, alertas }) {
           </main>
         </div>
       </div>
-      <BuscaRapida aberto={buscaAberta} onFechar={fecharBusca} cadastroLigado={cadastroLigado} />
+      <BuscaRapida aberto={buscaAberta} onFechar={fecharBusca} cadastroLigado={cadastroLigado} atendimentoLigado={atendimentoLigado} />
     </>
   );
 }
@@ -191,6 +197,9 @@ function AppContent() {
           <Route path="/painel/cadastro/config" element={<PageCadastroConfig />} />
           {/* Fatia A4: reajuste em lote (so dono/administrador; a tela diz isso a quem nao for). */}
           <Route path="/painel/reajuste" element={<PageReajuste />} />
+          {/* Fatia E1: fila de ocorrencias e os cadastros dela (a tela diz quando o atendimento novo esta desligado). */}
+          <Route path="/painel/atendimento" element={<PageAtendimento />} />
+          <Route path="/painel/atendimento/config" element={<PageAtendimentoConfig />} />
           <Route path="/boas-vindas" element={<PageBoasVindas />} />
           <Route path="/chamados" element={<PageChamados />} />
           <Route path="/conversas" element={<PageConversas />} />
