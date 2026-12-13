@@ -225,6 +225,23 @@ describe('Cenário: Sem sinal', () => {
     fireEvent.click(within(folha).getByRole('button', { name: 'Concluir OS' }));
     await waitFor(() => expect(postsPara('/concluir')).toHaveLength(1));
     expect(postsPara('/concluir')[0][1].justificativa_sem_foto).toBe('Armazenamento fora do ar na visita');
+    await waitFor(() => expect(localStorage.getItem('jme_os_fotos_fila')).toBeNull());
+  });
+
+  it('foto recusada e exibida e sai da fila quando a folha fecha', async () => {
+    servir();
+    postMock.mockRejectedValueOnce(erroHttp(409, { codigo: 'fotos_demais' }));
+    desenhar('/painel/minhas-os');
+    const folha = await abrirConcluir();
+    tirarFoto(folha, 'Foto: Foto da potência', fotoDe8Mb());
+    const fila = await within(folha).findByRole('list', { name: 'Fotos ainda no aparelho' });
+    expect(within(fila).getByText(/Recusada/)).toBeTruthy();
+    expect(localStorage.getItem('jme_os_fotos_fila')).toBeNull();
+
+    // Fechar a folha depois de mostrar a recusada tira o item da fila.
+    fireEvent.click(within(folha).getByRole('button', { name: 'Voltar' }));
+    const deNovo = await abrirConcluir();
+    expect(within(deNovo).queryByRole('list', { name: 'Fotos ainda no aparelho' })).toBeNull();
   });
 
   it('o 409 com armazenamento fora tambem mostra a justificativa', async () => {

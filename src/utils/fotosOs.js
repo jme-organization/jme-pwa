@@ -246,14 +246,16 @@ export function criarFilaFotos({ enviar, armazem = globalThis.localStorage, gera
   const avisar = (ev) => ouvintes.forEach((cb) => { try { cb(ev); } catch { /* um ouvinte nao derruba os outros */ } });
 
   const persistir = () => {
+    // Itens "recusada" nao entram no storage: so ficam na tela ate serem vistos/fechados.
+    const persistiveis = itens.filter((x) => x.estado !== 'recusada');
     try {
-      if (!itens.length) armazem?.removeItem(CHAVE_FILA);
-      else armazem?.setItem(CHAVE_FILA, JSON.stringify(itens.map(({ estado, ...resto }) => ({ ...resto, estado: estado === 'enviando' ? 'esperando' : estado }))));
+      if (!persistiveis.length) armazem?.removeItem(CHAVE_FILA);
+      else armazem?.setItem(CHAVE_FILA, JSON.stringify(persistiveis.map(({ estado, ...resto }) => ({ ...resto, estado: estado === 'enviando' ? 'esperando' : estado }))));
       naMemoria = false;
     } catch {
       // Nao coube: apaga a chave antiga para uma fila velha nunca voltar apos recarregar.
       try { armazem?.removeItem(CHAVE_FILA); } catch { /* segue so na memoria */ }
-      naMemoria = itens.length > 0;
+      naMemoria = persistiveis.length > 0;
     }
   };
 
@@ -261,8 +263,8 @@ export function criarFilaFotos({ enviar, armazem = globalThis.localStorage, gera
   try {
     const salvo = JSON.parse(armazem?.getItem(CHAVE_FILA) || '[]');
     if (Array.isArray(salvo)) {
-      itens = salvo.filter((x) => x && x.id && x.osId && x.base64)
-        .map((x) => ({ ...x, estado: x.estado === 'recusada' ? 'recusada' : 'esperando' }));
+      itens = salvo.filter((x) => x && x.id && x.osId && x.base64 && x.estado !== 'recusada')
+        .map((x) => ({ ...x, estado: 'esperando' }));
     }
   } catch { itens = []; }
 
@@ -316,6 +318,27 @@ export function criarFilaFotos({ enviar, armazem = globalThis.localStorage, gera
     },
     descartar(id) {
       itens = itens.filter((x) => x.id !== id);
+      persistir();
+      avisar({ tipo: 'mudou' });
+    },
+    limparOs(osId) {
+      const alvo = String(osId);
+      if (!itens.some((x) => x.osId === alvo)) return;
+      itens = itens.filter((x) => x.osId !== alvo);
+      persistir();
+      avisar({ tipo: 'mudou' });
+    },
+    limparRecusadas(osId, ids = null) {
+      const alvo = osId ? String(osId) : null;
+      const conjunto = Array.isArray(ids) ? new Set(ids) : null;
+      const antes = itens.length;
+      itens = itens.filter((x) => {
+        if (x.estado !== 'recusada') return true;
+        if (alvo && x.osId !== alvo) return true;
+        if (conjunto && !conjunto.has(x.id)) return true;
+        return false;
+      });
+      if (itens.length === antes) return;
       persistir();
       avisar({ tipo: 'mudou' });
     },

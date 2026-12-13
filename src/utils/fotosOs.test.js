@@ -187,17 +187,37 @@ describe('fila de fotos', () => {
     expect(fila.doOs('s1')).toEqual([]);
   });
 
-  it('recusa definitiva nao tenta sozinha; descartar tira da fila', async () => {
+  it('recusa definitiva nao tenta sozinha; descartar tira da fila; recusada nao vai pro storage e limparRecusadas remove', async () => {
+    const armazem = armazemDeMentira();
     const enviar = vi.fn().mockRejectedValue(erroHttp(409, { codigo: 'fotos_demais' }));
-    const fila = novaFila(enviar);
+    const fila = novaFila(enviar, armazem);
     await fila.adicionar({ osId: 's1', base64: 'A' }).envio;
     const x = fila.doOs('s1')[0];
     expect(x.estado).toBe('recusada');
+    expect(armazem.m.size).toBe(0); // recusada nao ocupa o storage nem volta ao recarregar
     await fila.tentar(x.id);
     await fila.tentarTodas();
     expect(enviar).toHaveBeenCalledTimes(1);
-    fila.descartar(x.id);
+    fila.limparRecusadas('s1', [x.id]);
     expect(fila.doOs('s1')).toEqual([]);
+
+    // Descartar tambem tira da fila
+    await fila.adicionar({ osId: 's1', base64: 'B' }).envio;
+    fila.descartar(fila.doOs('s1')[0].id);
+    expect(fila.doOs('s1')).toEqual([]);
+  });
+
+  it('limparOs remove toda a fila daquela OS (memoria e storage) sem mexer nas outras OS', async () => {
+    const armazem = armazemDeMentira();
+    const fila = novaFila(vi.fn().mockRejectedValue(new TypeError('Failed to fetch')), armazem);
+    await fila.adicionar({ osId: 's1', base64: 'A' }).envio;
+    await fila.adicionar({ osId: 's2', base64: 'B' }).envio;
+    fila.limparOs('s1');
+    expect(fila.doOs('s1')).toEqual([]);
+    expect(fila.doOs('s2')).toHaveLength(1);
+    const depois = novaFila(vi.fn(), armazem);
+    expect(depois.doOs('s1')).toEqual([]);
+    expect(depois.doOs('s2')).toHaveLength(1);
   });
 
   it('armazenamento fora: marca a foto (a folha mostra a justificativa)', async () => {

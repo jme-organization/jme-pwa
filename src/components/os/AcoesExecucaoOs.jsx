@@ -18,6 +18,7 @@ import { Folha } from '../cadastro/Folha';
 import { Segmentado } from '../novoCliente/Campos';
 import { ErroFolha, TIMEOUT_OS_MS, baseOs, useFolha } from './comum';
 import { FolhaConcluirOs } from './FolhaConcluirOs';
+import { limparFilaFotosOs } from '../../hooks/useFotosOs';
 import { apagarRascunhoChecklist } from '../../utils/osChecklist';
 import {
   MOTIVOS_PENDENCIA, acaoValeAinda, acoesExecucao, apagarRascunho, gravarRascunho, lerRascunho, pedeGps, pedirLocalizacao,
@@ -84,7 +85,10 @@ export function AcoesExecucaoOs({ os, escrever, ocupado, fixa = false, checklist
     setGps(false);
     const r = await escrever(() => api.post(`${url}/${caminho}`, corpo, TIMEOUT_OS_MS), { aviso, acao });
     if (r.ok) apagarRascunho(os.id, acao);
-    if (r.ok && acao === 'concluir') apagarRascunhoChecklist(os.id);
+    if (r.ok && acao === 'concluir') {
+      apagarRascunhoChecklist(os.id);
+      limparFilaFotosOs(os.id);
+    }
     fl.depois(r);
     if (r.ok && acao === 'concluir') {
       onConcluida?.(r.r);

@@ -31,6 +31,12 @@ function aFila() {
   return fila;
 }
 
+/** Limpa a fila de fotos de uma OS (ex.: concluida com sucesso). */
+export function limparFilaFotosOs(osId) {
+  if (!osId) return;
+  aFila().limparOs(osId);
+}
+
 /** So para teste: esquece a fila (e o ouvinte de rede). */
 export function esquecerFilaFotos() {
   fila = null;
@@ -77,7 +83,10 @@ export function useFilaFotos(osId, { onEnviada } = {}) {
     preparando: preparando > 0,
     adicionar,
     tentar: (id) => aFila().tentar(id),
+    tentarTodas: () => (osId ? aFila().tentarTodas(osId) : Promise.resolve()),
+    pendentesAgora: () => (osId ? aFila().doOs(osId).filter((x) => x.estado !== 'recusada').length : 0),
     descartar: (id) => aFila().descartar(id),
+    limparRecusadas: (ids) => (osId ? aFila().limparRecusadas(osId, ids) : undefined),
   };
 }
 

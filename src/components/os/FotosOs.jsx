@@ -7,7 +7,7 @@
 // gaveta, com as fotos gravadas (URL assinada de 5 min) e, para quem
 // despacha, "Tirar foto" (foto errada) com o motivo. Botoes de 44-48px, sem
 // animacao (acao de toda hora). Classes `.os-foto*` no DESIGN.md.
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { FiCamera } from 'react-icons/fi';
 import { api } from '../../api/client';
 import { Folha } from '../cadastro/Folha';
@@ -42,6 +42,24 @@ const ESTADO = { enviando: 'Enviando…', esperando: 'Na fila do aparelho', recu
 
 /** Fotos da OS ainda no aparelho. `nomeDoItem(itemId)` = o rotulo do item do checklist. */
 export function FilaFotos({ fila, nomeDoItem = () => null }) {
+  const vivo = useRef(true);
+  const limparRef = useRef(fila.limparRecusadas);
+  limparRef.current = fila.limparRecusadas;
+  const recusadasMostradas = useRef(new Set());
+  for (const x of fila.itens) {
+    if (x.estado === 'recusada') recusadasMostradas.current.add(x.id);
+  }
+  useEffect(() => {
+    vivo.current = true;
+    const mostradas = recusadasMostradas.current;
+    return () => {
+      vivo.current = false;
+      const ids = [...mostradas];
+      if (!ids.length) return;
+      // Microtask: no StrictMode o efeito remonta de imediato (vivo volta a true); no fechar de verdade limpa.
+      Promise.resolve().then(() => { if (!vivo.current) limparRef.current?.(ids); });
+    };
+  }, []);
   if (!fila.itens.length) return null;
   return (
     <>
