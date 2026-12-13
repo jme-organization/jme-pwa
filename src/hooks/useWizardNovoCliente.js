@@ -23,6 +23,7 @@ import {
   PASSOS, VENCIMENTOS_PADRAO, formVazio, escrever, validarPasso, documentoValido, montarCorpo,
   novaChave, chaveParaEnvio, planosDoPop, mapearErros, errosPorCampo, interpretarErro,
   popPadrao, vencimentoPadrao, gravarRascunho, lerRascunho, limparRascunho, formTemDado, soDigitos,
+  instalacaoVazia, corpoInstalacaoWizard, errosInstalacaoWizard,
 } from '../utils/novoCliente';
 
 const TIMEOUT_ESCRITA_MS = 30000;
@@ -46,7 +47,7 @@ function juntar(base, salvo) {
 const indisponivel = (e) => [403, 404, 503].includes(e?.status);
 
 export function useWizardNovoCliente({
-  usuarioId = null, popTopo = null, podeInstalado = false, guardarRascunho = true, podeListasFinanceiras = true,
+  usuarioId = null, popTopo = null, podeInstalado = false, osLigada = false, guardarRascunho = true, podeListasFinanceiras = true,
   armazem: armazemDado = globalThis.localStorage,
 } = {}) {
   // Sem pessoa (emergencia, senha antiga): nada de rascunho no aparelho.
@@ -64,6 +65,8 @@ export function useWizardNovoCliente({
   const [simulacao, setSimulacao] = useState({ estado: 'parado', dados: null, erro: null });
   const [envio, setEnvio] = useState({ estado: 'parado', erro: null });
   const [resultado, setResultado] = useState(null);
+  const [instalacao, setInstalacao] = useState(() => instalacaoVazia());
+  const [errosInstalacao, setErrosInstalacao] = useState({});
   const [vencimentos, setVencimentos] = useState(VENCIMENTOS_PADRAO);
   const [foco, setFoco] = useState(null);
   // Fatia A5: dias e fidelidades que o cadastro oferece (cad_vencimentos / cad_fidelidades).
@@ -99,6 +102,10 @@ export function useWizardNovoCliente({
   const setVarios = useCallback((mudancas) => {
     setForm((f) => Object.entries(mudancas).reduce((acc, [c, v]) => escrever(acc, c, v), f));
     setErrosCampo((e) => Object.fromEntries(Object.entries(e).filter(([c]) => !(c in mudancas))));
+  }, []);
+  const mudarInstalacao = useCallback((mudanca) => {
+    setInstalacao((i) => ({ ...i, ...mudanca }));
+    setErrosInstalacao((e) => Object.fromEntries(Object.entries(e).filter(([k]) => !(k in mudanca))));
   }, []);
 
   // ── defaults (so preenchem campo vazio, e so depois de decidido o rascunho) ──
@@ -314,13 +321,21 @@ export function useWizardNovoCliente({
 
   // ── criar ──
   const criar = async ({ chaveNova = false } = {}) => {
+    const querInst = osLigada && !(podeInstalado && form.plano.instalado) && instalacao.ativo;
+    if (querInst) {
+      const errsInst = errosInstalacaoWizard(instalacao);
+      setErrosInstalacao(errsInst);
+      if (Object.keys(errsInst).length) return null;
+    }
     const corpo = montarCorpo(form, { existente: Boolean(existente), podeInstalado });
+    const instCorpo = querInst ? corpoInstalacaoWizard(instalacao) : undefined;
     // chaveNova so vem do botao "Criar como pedido novo", depois da confirmacao.
     const escolha = chaveNova ? { chave: novaChave(), trocou: true } : chaveParaEnvio(chave);
     if (escolha.trocou) setChave({ chave: escolha.chave });
     setEnvio({ estado: 'enviando', erro: null });
     try {
-      const r = await api.post(urlBase, { ...corpo, chave: escolha.chave }, TIMEOUT_ESCRITA_MS);
+      const payload = { ...corpo, chave: escolha.chave, ...(instCorpo !== undefined ? { instalacao: instCorpo } : {}) };
+      const r = await api.post(urlBase, payload, TIMEOUT_ESCRITA_MS);
       setResultado(r);
       setEnvio({ estado: 'parado', erro: null });
       if (armazem) {
@@ -350,6 +365,8 @@ export function useWizardNovoCliente({
     setSimulacao({ estado: 'parado', dados: null, erro: null });
     setEnvio({ estado: 'parado', erro: null });
     setResultado(null);
+    setInstalacao(instalacaoVazia());
+    setErrosInstalacao({});
     setFeitos([]);
     setPasso(0);
     sugeridoPara.current = null;
@@ -361,6 +378,7 @@ export function useWizardNovoCliente({
     rascunho, continuarRascunho, descartarRascunho,
     passo, feitos, avancar, voltar, irPara, corrigir, foco, focoFeito,
     form, set, setVarios, errosCampo, errosServidor, listas, vencimentos, fidelidades,
+    instalacao, mudarInstalacao, errosInstalacao,
     existente, usarExistente, sairExistente,
     verificacao: verificacao && verificacao.doc === docAtual ? verificacao : null, verificarDoc,
     loginInfo, conferirLogin,

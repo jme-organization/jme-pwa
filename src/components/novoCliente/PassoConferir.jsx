@@ -5,9 +5,12 @@
 // rodape fixo, um so.
 import React from 'react';
 import { FiEdit2, FiArrowRight } from 'react-icons/fi';
+import { Segmentado } from './Campos';
+import { EscolherEquipe } from '../os/EscolherEquipe';
 import {
   PASSOS, FORMAS_COBRANCA, formatarDocumento, formatarCep, formatarCelular, rotuloPlano, avisosDoSimular, contarAvancado, soDigitos,
 } from '../../utils/novoCliente';
+import { JANELAS, hojeBrt, somarDias } from '../../utils/os';
 
 const SEM = '—';
 
@@ -80,7 +83,68 @@ function Previa({ simulacao }) {
   );
 }
 
-export function PassoConferir({ form, existente, listas, simulacao, erros, onEditar, onCorrigir, onTentar, podeInstalado = false }) {
+function BlocoInstalacao({ instalacao, onMudar, erros, pessoas }) {
+  const hoje = hojeBrt();
+  return (
+    <section className="wiz-bloco" aria-label="Instalação">
+      <div className="wiz-bloco-cab"><h3 className="wiz-bloco-titulo">Ordem de serviço de instalação</h3></div>
+      <label className="marcavel wiz-marcavel">
+        <input
+          type="checkbox" id="nc-instalacao-ativo" checked={Boolean(instalacao?.ativo)}
+          onChange={(e) => onMudar({ ativo: e.target.checked })}
+        />
+        Agendar instalação (gera a ocorrência e a OS de instalação ao criar)
+      </label>
+      {instalacao?.ativo && (
+        <div className="mt-2">
+          <EscolherEquipe
+            pessoas={pessoas} valor={instalacao} onMudar={(eq) => onMudar(eq)}
+            idBase="nc-inst" rotuloVazio="Sem técnico por enquanto" erro={erros?.tecnico || null}
+          />
+          <label className="marcavel wiz-marcavel">
+            <input type="checkbox" checked={Boolean(instalacao.agendar)} onChange={(e) => onMudar({ agendar: e.target.checked })} />
+            Marcar dia e janela agora
+          </label>
+          {instalacao.agendar && (
+            <>
+              <div className="wiz-grade">
+                <div className="wiz-campo">
+                  <label className="wiz-rotulo" htmlFor="nc-inst-data">Dia</label>
+                  <input id="nc-inst-data" type="date" className="entrada" min={hoje} max={somarDias(hoje, 180)} value={instalacao.data}
+                    onChange={(e) => onMudar({ data: e.target.value })} aria-invalid={erros?.data ? true : undefined} />
+                  {erros?.data && <div className="wiz-erro">{erros.data}</div>}
+                </div>
+                {instalacao.janela === 'horario' && (
+                  <div className="wiz-campo">
+                    <label className="wiz-rotulo" htmlFor="nc-inst-hora">Hora</label>
+                    <input id="nc-inst-hora" type="time" className="entrada" value={instalacao.hora}
+                      onChange={(e) => onMudar({ hora: e.target.value })} aria-invalid={erros?.hora ? true : undefined} />
+                    {erros?.hora && <div className="wiz-erro">{erros.hora}</div>}
+                  </div>
+                )}
+              </div>
+              <div className="wiz-campo">
+                <span className="wiz-rotulo" id="nc-inst-janela-rotulo">Janela</span>
+                <Segmentado rotuloId="nc-inst-janela-rotulo" opcoes={JANELAS} valor={instalacao.janela}
+                  onEscolher={(v) => onMudar({ janela: v })} id="nc-inst-janela" />
+              </div>
+            </>
+          )}
+          <div className="wiz-campo">
+            <label className="wiz-rotulo" htmlFor="nc-inst-desc">Observação para a visita (opcional)</label>
+            <textarea id="nc-inst-desc" className="entrada" rows={2} maxLength={2000} value={instalacao.descricao}
+              onChange={(e) => onMudar({ descricao: e.target.value })} placeholder="Ex.: combinar com o cliente antes de ir" />
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+export function PassoConferir({
+  form, existente, listas, simulacao, erros, onEditar, onCorrigir, onTentar, podeInstalado = false,
+  osLigada = false, instalacao = null, onMudarInstalacao = null, errosInstalacao = {}, pessoas = [],
+}) {
   const q = form.quem;
   const o = form.onde;
   const p = form.plano;
@@ -160,6 +224,10 @@ export function PassoConferir({ form, existente, listas, simulacao, erros, onEdi
       </Bloco>
 
       <Previa simulacao={simulacao.dados} />
+
+      {osLigada && !(podeInstalado && p.instalado) && instalacao && onMudarInstalacao && (
+        <BlocoInstalacao instalacao={instalacao} onMudar={onMudarInstalacao} erros={errosInstalacao} pessoas={pessoas} />
+      )}
     </>
   );
 }
