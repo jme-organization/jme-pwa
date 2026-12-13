@@ -27,7 +27,11 @@ function EditarMotivo({ motivo, original, versao, salvando, Mensagem, msg, onSal
   const problema = mudou ? problemaChecklist(itens) : null;
   const cheio = itens.length >= MAX_ITENS_CHECKLIST;
 
-  const mudar = (i, campo, valor) => setItens((l) => l.map((x, j) => (j === i ? { ...x, [campo]: valor } : x)));
+  const mudar = (i, campo, valor) => setItens((l) => l.map((x, j) => {
+    if (j !== i) return x;
+    if (campo === 'tipo' && idsOriginais.has(x.id)) return x;
+    return { ...x, [campo]: valor };
+  }));
   const mudarOpcoes = (i, texto) => setItens((l) => l.map((x, j) => {
     if (j !== i) return x;
     const antigas = original.find((o) => o.id === x.id)?.opcoes || [];
@@ -45,6 +49,7 @@ function EditarMotivo({ motivo, original, versao, salvando, Mensagem, msg, onSal
       <ul className="a5-lista">
         {itens.map((x, i) => {
           const base = `atd-ck-${motivo}-${x.id}`;
+          const salvo = idsOriginais.has(x.id);
           return (
             <li key={x.id} className="a5-item">
               <div className="wiz-grade">
@@ -54,9 +59,11 @@ function EditarMotivo({ motivo, original, versao, salvando, Mensagem, msg, onSal
                 </div>
                 <div className="wiz-campo">
                   <label className="wiz-rotulo" htmlFor={`${base}-tipo`}>Tipo</label>
-                  <select id={`${base}-tipo`} className="entrada" value={x.tipo} onChange={(e) => mudar(i, 'tipo', e.target.value)}>
+                  <select id={`${base}-tipo`} className="entrada" value={x.tipo} disabled={salvo} aria-describedby={salvo ? `${base}-tipo-dica` : undefined}
+                    onChange={(e) => mudar(i, 'tipo', e.target.value)}>
                     {TIPOS_ITEM_CHECKLIST.map((t) => <option key={t.valor} value={t.valor}>{t.rotulo}</option>)}
                   </select>
+                  {salvo && <div className="wiz-dica" id={`${base}-tipo-dica`}>Tipo travado depois de salvo. Para mudar, desative e crie outro item.</div>}
                 </div>
               </div>
               {x.tipo === 'opcao' && (

@@ -167,10 +167,12 @@ export function corpoConcluir({ servico = '', rascunho = rascunhoVazio(), itens 
   return corpo;
 }
 
-/** Respostas gravadas para ler na gaveta: [{ id, nome, texto }], na ordem dos itens. */
+/** Respostas gravadas para ler na gaveta: [{ id, nome, texto }], na ordem dos itens + orfas pelo id. */
 export function linhasRespostas(itens, checklist) {
   const resp = checklist && typeof checklist === 'object' ? checklist : {};
-  return (Array.isArray(itens) ? itens : [])
+  const lista = Array.isArray(itens) ? itens : [];
+  const conhecidos = new Set(lista.map((it) => it?.id).filter(Boolean));
+  const linhas = lista
     .filter((it) => it && it.tipo !== 'foto' && resp[it.id] !== undefined && resp[it.id] !== null)
     .map((it) => {
       const v = resp[it.id];
@@ -181,26 +183,58 @@ export function linhasRespostas(itens, checklist) {
       else texto = String(v);
       return { id: it.id, nome: it.nome, texto: texto || SEM_DADO };
     });
+  for (const [id, v] of Object.entries(resp)) {
+    if (conhecidos.has(id) || v === undefined || v === null) continue;
+    let texto;
+    if (typeof v === 'boolean') texto = v ? 'Feito' : 'Não feito';
+    else if (typeof v === 'number') texto = String(v).replace('.', ',');
+    else texto = String(v);
+    linhas.push({ id, nome: id, texto: texto || SEM_DADO });
+  }
+  return linhas;
 }
 
 // ── cadastro `checklists` (so acesso total) ──
 
-/** Opcoes de um item "opcao" a partir de uma por linha; nome que ja existia mantem o id. */
+/**
+ * Opcoes de um item "opcao" a partir de uma por linha:
+ * - nome que ja existia mantem o id (mesmo se mudou de linha);
+ * - linha apenas renomeada na mesma posicao tambem mantem o id.
+ */
 export function opcoesDoTexto(texto, antigas = []) {
+  const listaAntigas = Array.isArray(antigas) ? antigas : [];
   const vistos = new Set();
-  const usados = [];
-  const saida = [];
-  for (const linha of String(texto || '').split('\n')) {
+  const linhas = [];
+  String(texto || '').split('\n').forEach((linha, pos) => {
     const nome = linha.trim().slice(0, 80);
     const k = nome.toLowerCase();
-    if (!nome || vistos.has(k)) continue;
+    if (!nome || vistos.has(k)) return;
     vistos.add(k);
-    const velha = (antigas || []).find((o) => String(o?.nome || '').trim().toLowerCase() === k);
-    const id = velha && !usados.includes(velha.id) ? velha.id : idDoNome(nome, [...usados, ...(antigas || []).map((o) => o.id)]);
-    usados.push(id);
-    saida.push({ id, nome });
+    linhas.push({ pos, nome, k, id: null });
+  });
+  const usados = new Set();
+  for (const l of linhas) {
+    const velha = listaAntigas.find((o) => o?.id && !usados.has(o.id) && String(o.nome || '').trim().toLowerCase() === l.k);
+    if (velha) {
+      l.id = velha.id;
+      usados.add(velha.id);
+    }
   }
-  return saida;
+  for (const l of linhas) {
+    if (l.id) continue;
+    const naPosicao = listaAntigas[l.pos];
+    if (naPosicao?.id && !usados.has(naPosicao.id)) {
+      l.id = naPosicao.id;
+      usados.add(naPosicao.id);
+    }
+  }
+  const reservados = [...usados, ...listaAntigas.map((o) => o?.id).filter(Boolean)];
+  return linhas.map((l) => {
+    if (l.id) return { id: l.id, nome: l.nome };
+    const id = idDoNome(l.nome, reservados);
+    reservados.push(id);
+    return { id, nome: l.nome };
+  });
 }
 export const textoDasOpcoes = (opcoes) => (Array.isArray(opcoes) ? opcoes.map((o) => o.nome).join('\n') : '');
 

@@ -77,21 +77,36 @@ describe('respostas para o servidor', () => {
     expect(errosConcluir({ justificativa: 'curta' })).toEqual({});
   });
 
-  it('linhas para ler na gaveta', () => {
-    expect(linhasRespostas(ITENS, { serial: 'ZTE1', rx: -19.5, ok: true, causa: 'drop' })).toEqual([
+  it('linhas para ler na gaveta (inclui respostas de itens que nao existem mais na lista)', () => {
+    expect(linhasRespostas(ITENS, { serial: 'ZTE1', rx: -19.5, ok: true, causa: 'drop', item_removido: 'valor antigo', flag_antiga: false, num_antigo: -22.5, nulo: null })).toEqual([
       { id: 'serial', nome: 'Serial da ONU', texto: 'ZTE1' },
       { id: 'rx', nome: 'Rx (dBm)', texto: '-19,5' },
       { id: 'ok', nome: 'Cliente navegando', texto: 'Feito' },
       { id: 'causa', nome: 'Causa', texto: 'Drop' },
+      { id: 'item_removido', nome: 'item_removido', texto: 'valor antigo' },
+      { id: 'flag_antiga', nome: 'flag_antiga', texto: 'Não feito' },
+      { id: 'num_antigo', nome: 'num_antigo', texto: '-22,5' },
     ]);
   });
 });
 
 describe('cadastro de checklists', () => {
-  it('opcoes uma por linha: nome que ja existia mantem o id', () => {
-    const antigas = [{ id: 'drop', nome: 'Drop rompido' }];
-    expect(opcoesDoTexto('Drop rompido\n\nConector sujo\nconector sujo\n', antigas)).toEqual([
+  it('opcoes uma por linha: nome igual ou linha apenas renomeada mantem o id', () => {
+    const antigas = [{ id: 'drop', nome: 'Drop rompido' }, { id: 'onu', nome: 'ONU queimada' }];
+    // Nome igual mantem id, linha nova ganha id proprio
+    expect(opcoesDoTexto('Drop rompido\n\nConector sujo\nconector sujo\n', [{ id: 'drop', nome: 'Drop rompido' }])).toEqual([
       { id: 'drop', nome: 'Drop rompido' }, { id: 'conector_sujo', nome: 'Conector sujo' },
+    ]);
+    // Renomear a linha 1 mantem o id 'drop' enquanto a linha 2 mantem 'onu'
+    expect(opcoesDoTexto('Drop partido na rua\nONU queimada', antigas)).toEqual([
+      { id: 'drop', nome: 'Drop partido na rua' }, { id: 'onu', nome: 'ONU queimada' },
+    ]);
+    // Reordenar mantem os ids originais pelo nome; inserir nova no topo nao rouba id
+    expect(opcoesDoTexto('ONU queimada\nDrop rompido', antigas)).toEqual([
+      { id: 'onu', nome: 'ONU queimada' }, { id: 'drop', nome: 'Drop rompido' },
+    ]);
+    expect(opcoesDoTexto('Nova causa\nDrop rompido\nONU queimada', antigas)).toEqual([
+      { id: 'nova_causa', nome: 'Nova causa' }, { id: 'drop', nome: 'Drop rompido' }, { id: 'onu', nome: 'ONU queimada' },
     ]);
   });
 

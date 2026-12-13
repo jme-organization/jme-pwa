@@ -402,6 +402,11 @@ describe('Configuração dos checklists', () => {
     fireEvent.change(screen.getByLabelText('Novo item'), { target: { value: 'Causa da troca' } });
     fireEvent.click(screen.getByRole('button', { name: 'Adicionar' }));
     const tipos = screen.getAllByLabelText('Tipo');
+    // Itens ja salvos tem o tipo travado; so o novo permite escolher tipo.
+    expect(tipos[0].disabled).toBe(true);
+    expect(tipos[1].disabled).toBe(true);
+    expect(tipos[2].disabled).toBe(true);
+    expect(tipos[3].disabled).toBe(false);
     fireEvent.change(tipos[3], { target: { value: 'opcao' } });
     expect(screen.getByRole('button', { name: 'Salvar checklist' }).disabled).toBe(true); // opcao sem opcoes
     fireEvent.change(screen.getByLabelText('Opções (uma por linha)'), { target: { value: 'Defeito\nUpgrade' } });
@@ -426,5 +431,29 @@ describe('Configuração dos checklists', () => {
     } finally {
       confirmar.mockRestore();
     }
+  });
+
+  it('renomear uma opcao salva no ConfigChecklists mantem o id dela no PUT', async () => {
+    permissoes = null;
+    const itemOpcao = {
+      id: 'causa', nome: 'Causa', tipo: 'opcao', obrigatorio: false, ativo: true,
+      opcoes: [{ id: 'drop', nome: 'Drop rompido' }, { id: 'conector', nome: 'Conector sujo' }],
+    };
+    const config = {
+      ok: true, setores: [{ id: 'suporte', nome: 'Suporte', ativo: true }], tipos: [], classificacoes: [], origens: [], sla: {},
+      checklists: { instalacao: [itemOpcao], reparo: [] }, versoes: { checklists: 1 }, prioridades: [],
+    };
+    servir({ '/api/atendimento/config': () => Promise.resolve(config) });
+    putMock.mockResolvedValue({ ok: true });
+    desenhar('/painel/atendimento/config?cad=checklists');
+    const campoOpcoes = await screen.findByLabelText('Opções (uma por linha)');
+    expect(screen.getByLabelText('Tipo').disabled).toBe(true);
+    fireEvent.change(campoOpcoes, { target: { value: 'Drop partido\nConector sujo' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar checklist' }));
+    await waitFor(() => expect(putMock).toHaveBeenCalledTimes(1));
+    expect(putMock.mock.calls[0][1].valores.instalacao[0].opcoes).toEqual([
+      { id: 'drop', nome: 'Drop partido' },
+      { id: 'conector', nome: 'Conector sujo' },
+    ]);
   });
 });
