@@ -14,6 +14,8 @@ import { Link, useOutletContext } from 'react-router-dom';
 import { FiArrowLeft, FiArrowRight, FiCheck } from 'react-icons/fi';
 import { useEu, usePode } from '../contexts/AuthContext';
 import { useCadastroEstado } from '../hooks/useCadastroEstado';
+import { useOsEstado } from '../hooks/useOsEstado';
+import { usePessoasOs } from '../hooks/useOs';
 import { useWizardNovoCliente } from '../hooks/useWizardNovoCliente';
 import { Spinner } from '../components/Spinner';
 import { Passos, idCampo } from '../components/novoCliente/Campos';
@@ -23,6 +25,7 @@ import { PassoPlano } from '../components/novoCliente/PassoPlano';
 import { PassoConferir } from '../components/novoCliente/PassoConferir';
 import { Resultado } from '../components/novoCliente/Resultado';
 import { PASSOS, resumoRascunho } from '../utils/novoCliente';
+import { urlSondaOs } from '../utils/os';
 import { ehPessoa } from '../utils/acesso';
 
 export const PERM_CADASTRAR = 'cliente.cadastrar';
@@ -84,12 +87,17 @@ function AvisoEnvio({ envio, onTentar, onChaveNova }) {
 
 function Wizard({ eu, popTopo }) {
   const pode = usePode();
+  const podeDespachar = pode('os.despachar');
+  const estadoOs = useOsEstado(!eu?.backendAntigo && podeDespachar ? urlSondaOs(pode) : null);
+  const osLigada = estadoOs.estado === 'ligado' && podeDespachar;
   const w = useWizardNovoCliente({
     podeListasFinanceiras: pode(['financeiro.ver', PERM_CADASTRAR]),
     usuarioId: eu?.id || null, popTopo, podeInstalado: Boolean(eu?.acesso_total),
+    osLigada,
     // Emergencia e senha antiga nao sao uma pessoa: rascunho no aparelho nao.
     guardarRascunho: ehPessoa(eu),
   });
+  const pessoas = usePessoasOs(osLigada && w.passo === 3, w.form.onde.pop_id || '');
   const titulo = useRef(null);
   const primeiraVez = useRef(true);
   const pedidoDeFoco = useRef(null);
@@ -132,7 +140,7 @@ function Wizard({ eu, popTopo }) {
     const nome = w.existente?.nome || w.form.quem.nome.trim();
     return (
       <div className="wiz">
-        <Resultado resultado={w.resultado} nome={nome} existente={Boolean(w.existente)} onOutro={w.reiniciar} />
+        <Resultado resultado={w.resultado} nome={nome} existente={Boolean(w.existente)} podeDespachar={osLigada} onOutro={w.reiniciar} />
       </div>
     );
   }
@@ -171,6 +179,8 @@ function Wizard({ eu, popTopo }) {
             <PassoConferir
               form={w.form} existente={w.existente} listas={w.listas} simulacao={w.simulacao} erros={w.errosServidor}
               podeInstalado={Boolean(eu?.acesso_total)}
+              osLigada={osLigada} instalacao={w.instalacao} onMudarInstalacao={w.mudarInstalacao} errosInstalacao={w.errosInstalacao}
+              pessoas={pessoas || []}
               onEditar={w.irPara} onCorrigir={w.corrigir} onTentar={w.simular}
             />
           )}

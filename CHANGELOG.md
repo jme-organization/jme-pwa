@@ -5,6 +5,10 @@ Todas as mudanças relevantes deste projeto. Formato baseado em
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Ligações da OS (fatia E4)**: opção "Agendar instalação" no wizard de cliente novo com link para a OS criada; "Gerar OS de retirada" nos recolhimentos; comodato entregue e "Equipamento devolvido" ao concluir OS com oferta "Registrar agora" para itens que falharem; ações de rede com `os_id` e aviso `exige_os` ("abra pela OS") na ficha; diagnóstico da ONU na gaveta da OS de reparo e eventos `job_rede`/`diagnostico`/`comodato`/`fotos_revisadas` na linha do tempo; botão "Marcar fotos como revisadas" no despacho. Com a OS desligada no servidor, tudo permanece inalterado (#22)
+
 ## [1.26.0] - 2026-12-13
 
 ### Adicionado

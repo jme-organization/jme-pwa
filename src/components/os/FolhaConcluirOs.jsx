@@ -13,6 +13,7 @@ import { api } from '../../api/client';
 import { Folha } from '../cadastro/Folha';
 import { Spinner } from '../Spinner';
 import { CamposChecklist } from './ChecklistOs';
+import { CamposComodatoConcluir, CampoDevolucaoRecolhimento } from './ComodatoConcluirOs';
 import { BotaoFoto, FilaFotos } from './FotosOs';
 import { ErroFolha, baseOs } from './comum';
 import { useFilaFotos } from '../../hooks/useFotosOs';
@@ -20,7 +21,7 @@ import { contadoresFotoDaResposta, pendentesPorItem } from '../../utils/fotosOs'
 import { gravarRascunho, lerRascunho, textoErroOs } from '../../utils/os';
 import {
   JUSTIFICATIVA_MAX, JUSTIFICATIVA_MIN, corpoConcluir, errosConcluir, faltandoLocal, gravarRascunhoChecklist, lerRascunhoChecklist,
-  respostasParaEnviar, textoFaltando, textoIgnorados,
+  motivoAceitaComodato, respostasParaEnviar, textoFaltando, textoIgnorados,
 } from '../../utils/osChecklist';
 
 const TEXTO_OS_MAX = 2000;
@@ -66,6 +67,8 @@ export function FolhaConcluirOs({ os, checklist: inicial, ocupado, gps, msg, val
   const fila = useFilaFotos(os.id, { onEnviada: enviada });
 
   const comJustificativa = semArmazenamento || fila.itens.some((x) => x.armazenamento);
+  const aceitaComodato = motivoAceitaComodato(os.motivo);
+  const temRecolhimentoComodato = Boolean(os.recolhimento_id && Array.isArray(os.comodato_recolher_ids) && os.comodato_recolher_ids.length > 0);
   const mudarRascunho = (mudar) => setRascunho((r) => { const n = { ...r, ...mudar(r) }; gravarRascunhoChecklist(os.id, n); return n; });
   const responder = (id, valor) => mudarRascunho((r) => ({ respostas: { ...r.respostas, [id]: valor } }));
   const mudarServico = (v) => { setServico(v); gravarRascunho(os.id, 'concluir', v); };
@@ -75,7 +78,7 @@ export function FolhaConcluirOs({ os, checklist: inicial, ocupado, gps, msg, val
   const travado = ocupado || enviandoFila;
   const pedindoConfirmacao = confirmarPerda && pendentes > 0;
   const { erros: errosCk } = respostasParaEnviar(itens, rascunho.respostas);
-  const erros = errosConcluir(rascunho, { comJustificativa });
+  const erros = errosConcluir(rascunho, { comJustificativa, aceitaComodato });
   // Marca no campo: o que o servidor disse que falta, mais valor que nao e numero.
   const marcados = {};
   if (tentou) for (const [id, frase] of Object.entries(errosCk)) marcados[id] = frase;
@@ -96,7 +99,7 @@ export function FolhaConcluirOs({ os, checklist: inicial, ocupado, gps, msg, val
       }
     }
     setConfirmarPerda(false);
-    const corpo = corpoConcluir({ servico, rascunho, itens, comJustificativa });
+    const corpo = corpoConcluir({ servico, rascunho, itens, comJustificativa, aceitaComodato, temRecolhimentoComodato });
     const r = await onConfirmar(corpo);
     if (r && !r.ok) {
       if (r.erro?.corpo?.codigo === 'checklist_incompleto') {
@@ -169,6 +172,17 @@ export function FolhaConcluirOs({ os, checklist: inicial, ocupado, gps, msg, val
               onChange={(e) => { const v = e.target.value; mudarRascunho(() => ({ parentesco: v })); }} placeholder="Ex.: titular, mãe, vizinho" />
           </div>
         </div>
+
+        {aceitaComodato && (
+          <CamposComodatoConcluir
+            osId={os.id} comodato={rascunho.comodato} erros={erros} tentou={tentou}
+            onMudar={(comodato) => mudarRascunho(() => ({ comodato }))}
+          />
+        )}
+        <CampoDevolucaoRecolhimento
+          os={os} devolvido={rascunho.comodatoDevolvido}
+          onMudar={(comodatoDevolvido) => mudarRascunho(() => ({ comodatoDevolvido }))}
+        />
 
         {comJustificativa && (
           <div className="wiz-campo">

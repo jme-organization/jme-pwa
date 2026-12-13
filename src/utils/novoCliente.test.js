@@ -6,6 +6,7 @@ import {
   popPadrao, vencimentoPadrao, enderecoDoViaCep, chaveRascunho, gravarRascunho, lerRascunho, limparRascunho,
   formTemDado, resumoRascunho, linhasDoResultado, avisosDoSimular, LINK_APLICAR_SGP, soDigitos,
   normalizarDocumento, limparTodosRascunhos, VALIDADE_RASCUNHO_MS, PREFIXO_RASCUNHO,
+  instalacaoVazia, corpoInstalacaoWizard, errosInstalacaoWizard,
 } from './novoCliente';
 
 const CPF = '529.982.247-25';
@@ -387,5 +388,40 @@ describe('resultado e avisos', () => {
       'outro',
     ]);
     expect(avisosDoSimular(undefined)).toEqual([]);
+  });
+});
+
+describe('fatia E4: agendar instalacao no wizard', () => {
+  it('corpoInstalacaoWizard: desmarcado = undefined, so marcado = true, com detalhes = objeto', () => {
+    const base = instalacaoVazia('2026-12-10');
+    expect(corpoInstalacaoWizard(base)).toBeUndefined();
+    expect(corpoInstalacaoWizard({ ...base, ativo: true })).toBe(true);
+    expect(corpoInstalacaoWizard({ ...base, ativo: true, tecnico: 't1', agendar: true, data: '2026-12-12', janela: 'tarde' }))
+      .toEqual({ tecnico_id: 't1', auxiliares: [], data: '2026-12-12', janela: 'tarde' });
+    expect(errosInstalacaoWizard({ ...base, ativo: true, agendar: true, tecnico: '' }, { hoje: '2026-12-10' }).tecnico).toBeTruthy();
+  });
+
+  it('linhasDoResultado mostra OS criada com link, sobreposicao ou falha sem desfazer cadastro', () => {
+    const ok = linhasDoResultado({
+      status: 'novo',
+      instalacao: {
+        ok: true, repetido: false, os: { id: 'os1', numero: 'OS-2026-000010', status: 'agendada' },
+        ocorrencia: { id: 'oc1', protocolo: '2026-000010' },
+        sobreposicao: [{ usuario_id: 't1', data: '2026-12-12', faixa: 'manha', total: 1, os: [{ numero: 'OS-2026-000009' }], ocultas: 0 }],
+      },
+    });
+    expect(ok[0]).toMatchObject({ tom: 'info', link: { to: '/painel/os?status=todas&os=os1', rotulo: 'Abrir OS' } });
+    expect(ok[0].texto).toContain('OS-2026-000010');
+    expect(ok[1]).toMatchObject({ tom: 'alerta' });
+    const falha = linhasDoResultado({ status: 'novo', instalacao: { ok: false, erro: 'Sem acesso ao POP' } });
+    expect(falha[0]).toMatchObject({ tom: 'alerta' });
+    expect(falha[0].texto).toMatch(/não saiu.*Sem acesso ao POP/);
+  });
+
+  it('interpretarErro trata instalacao_invalida, instalacao_sem_permissao e atendimento_desligado', () => {
+    const e = (status, corpo) => Object.assign(new Error('x'), { status, corpo });
+    expect(interpretarErro(e(400, { codigo: 'instalacao_invalida', erro: 'data passada' })).erros[0].passo).toBe(3);
+    expect(interpretarErro(e(403, { codigo: 'instalacao_sem_permissao' })).mensagem).toMatch(/despacho/);
+    expect(interpretarErro(e(503, { codigo: 'atendimento_desligado' })).mensagem).toMatch(/atendimento novo/i);
   });
 });

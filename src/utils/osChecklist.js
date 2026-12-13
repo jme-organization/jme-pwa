@@ -7,6 +7,13 @@
 // responde: conta pelas fotos enviadas com `item_id` (`os.fotos_por_item`).
 // Funcoes puras (tem teste); quem le/grava o aparelho recebe o `armazem`.
 import { SEM_DADO, idDoNome } from './atendimento';
+import { validarComodato } from './cadastroA5';
+
+export const MOTIVOS_COM_COMODATO = ['instalacao', 'troca_equipamento'];
+export const MAX_COMODATO_CONCLUIR = 5;
+export const itemComodatoConcluirVazio = () => ({ tipo: 'onu', modelo: '', serial: '', mac: '', observacao: '' });
+export const motivoAceitaComodato = (motivo) => MOTIVOS_COM_COMODATO.includes(motivo);
+const itemTemDado = (x) => Boolean(x && ['modelo', 'serial', 'mac', 'observacao'].some((k) => String(x[k] || '').trim()));
 
 export const TIPOS_ITEM_CHECKLIST = [
   { valor: 'marcar', rotulo: 'Marcar (feito)' },
@@ -28,9 +35,10 @@ export const LIMITE_FOTOS_PADRAO = 10;
 
 const PREFIXO = 'jme_os_checklist:';
 const chave = (osId) => `${PREFIXO}${osId}`;
-export const rascunhoVazio = () => ({ respostas: {}, recebido: '', parentesco: '', justificativa: '' });
+export const rascunhoVazio = () => ({ respostas: {}, recebido: '', parentesco: '', justificativa: '', comodato: [], comodatoDevolvido: false });
 
-const vazio = (r) => !Object.keys(r.respostas).length && !r.recebido.trim() && !r.parentesco.trim() && !r.justificativa.trim();
+const vazio = (r) => !Object.keys(r.respostas).length && !r.recebido.trim() && !r.parentesco.trim() && !r.justificativa.trim()
+  && !(Array.isArray(r.comodato) && r.comodato.some(itemTemDado)) && !r.comodatoDevolvido;
 
 /** Rascunho guardado (ou vazio). Nunca lanca: storage cheio/bloqueado = sem rascunho. */
 export function lerRascunhoChecklist(osId, armazem = globalThis.localStorage) {
@@ -40,7 +48,15 @@ export function lerRascunhoChecklist(osId, armazem = globalThis.localStorage) {
     const d = JSON.parse(bruto);
     const respostas = d?.respostas && typeof d.respostas === 'object' && !Array.isArray(d.respostas) ? d.respostas : {};
     const txt = (v) => (typeof v === 'string' ? v : '');
-    return { respostas, recebido: txt(d?.recebido), parentesco: txt(d?.parentesco), justificativa: txt(d?.justificativa) };
+    const comodato = Array.isArray(d?.comodato)
+      ? d.comodato.slice(0, MAX_COMODATO_CONCLUIR).map((x) => ({
+        tipo: txt(x?.tipo) || 'onu', modelo: txt(x?.modelo), serial: txt(x?.serial), mac: txt(x?.mac), observacao: txt(x?.observacao),
+      }))
+      : [];
+    return {
+      respostas, recebido: txt(d?.recebido), parentesco: txt(d?.parentesco), justificativa: txt(d?.justificativa),
+      comodato, comodatoDevolvido: d?.comodatoDevolvido === true,
+    };
   } catch {
     return rascunhoVazio();
   }
@@ -51,7 +67,8 @@ export function gravarRascunhoChecklist(osId, rascunho, armazem = globalThis.loc
     const r = { ...rascunhoVazio(), ...(rascunho || {}) };
     // Resposta "vazia" nao ocupa lugar (texto apagado, opcao desfeita).
     const respostas = Object.fromEntries(Object.entries(r.respostas || {}).filter(([, v]) => v !== '' && v !== null && v !== undefined));
-    const limpo = { ...r, respostas };
+    const comodato = Array.isArray(r.comodato) ? r.comodato.slice(0, MAX_COMODATO_CONCLUIR).filter(itemTemDado) : [];
+    const limpo = { ...r, respostas, comodato, comodatoDevolvido: Boolean(r.comodatoDevolvido) };
     if (vazio(limpo)) armazem?.removeItem(chave(osId));
     else armazem?.setItem(chave(osId), JSON.stringify(limpo));
   } catch { /* modo anonimo / cheio: segue sem rascunho */ }
@@ -135,8 +152,44 @@ export function textoIgnorados(ignorados) {
   return `${n === 1 ? '1 resposta do checklist foi ignorada' : `${n} respostas do checklist foram ignoradas`}: o item mudou no cadastro.`;
 }
 
+/** Valida os itens de comodato preenchidos no concluir. Devolve { 'comodato.0.serial': frase }. */
+export function errosComodatoConcluir(lista) {
+  const erros = {};
+  const vistos = new Set();
+  (Array.isArray(lista) ? lista : []).forEach((item, i) => {
+    if (!itemTemDado(item)) return;
+    const e = validarComodato(item, { comValor: false });
+    for (const [k, msg] of Object.entries(e)) erros[`comodato.${i}.${k}`] = msg;
+    const serial = String(item.serial || '').trim().toUpperCase().replace(/\s+/g, '');
+    const mac = String(item.mac || '').trim().toUpperCase().replace(/-/g, ':');
+    const ident = `${serial}|${mac}`;
+    if ((serial || mac) && vistos.has(ident)) erros[`comodato.${i}.serial`] = 'Equipamento repetido nesta lista.';
+    vistos.add(ident);
+  });
+  return erros;
+}
+
+/** Itens preenchidos normalizados para o corpo `comodato[]` do POST /concluir (so os 5 campos aceitos). */
+export function comodatoParaEnviar(lista) {
+  return (Array.isArray(lista) ? lista : [])
+    .filter(itemTemDado)
+    .slice(0, MAX_COMODATO_CONCLUIR)
+    .map((x) => {
+      const item = { tipo: x.tipo || 'onu' };
+      const modelo = String(x.modelo || '').trim().slice(0, 60);
+      const serial = String(x.serial || '').trim().toUpperCase().replace(/\s+/g, '');
+      const mac = String(x.mac || '').trim().toUpperCase().replace(/-/g, ':');
+      const obs = String(x.observacao || '').trim().slice(0, 300);
+      if (modelo) item.modelo = modelo;
+      if (serial) item.serial = serial;
+      if (mac) item.mac = mac;
+      if (obs) item.observacao = obs;
+      return item;
+    });
+}
+
 /** Erros do concluir antes de mandar: { campo: frase }. */
-export function errosConcluir(rascunho, { comJustificativa = false } = {}) {
+export function errosConcluir(rascunho, { comJustificativa = false, aceitaComodato = false } = {}) {
   const e = {};
   const nome = String(rascunho?.recebido || '').trim();
   const parentesco = String(rascunho?.parentesco || '').trim();
@@ -144,6 +197,7 @@ export function errosConcluir(rascunho, { comJustificativa = false } = {}) {
   if (!nome && parentesco) e.recebido = 'Escreva o nome de quem recebeu.';
   const j = String(rascunho?.justificativa || '').trim();
   if (comJustificativa && j && j.length < JUSTIFICATIVA_MIN) e.justificativa = `Explique em pelo menos ${JUSTIFICATIVA_MIN} letras por que ficou sem foto.`;
+  if (aceitaComodato) Object.assign(e, errosComodatoConcluir(rascunho?.comodato));
   return e;
 }
 
@@ -151,7 +205,7 @@ export function errosConcluir(rascunho, { comJustificativa = false } = {}) {
  * Corpo do POST /concluir (sem versao/GPS). Campo vazio nao vai. A
  * justificativa so vai quando a tela mostrou o campo (armazenamento fora).
  */
-export function corpoConcluir({ servico = '', rascunho = rascunhoVazio(), itens = [], comJustificativa = false } = {}) {
+export function corpoConcluir({ servico = '', rascunho = rascunhoVazio(), itens = [], comJustificativa = false, aceitaComodato = false, temRecolhimentoComodato = false } = {}) {
   const corpo = {};
   const s = String(servico || '').trim();
   if (s) corpo.servico_prestado = s;
@@ -164,6 +218,13 @@ export function corpoConcluir({ servico = '', rascunho = rascunhoVazio(), itens 
   if (Object.keys(checklist).length) corpo.checklist = checklist;
   const j = String(rascunho.justificativa || '').trim();
   if (comJustificativa && j) corpo.justificativa_sem_foto = j.slice(0, JUSTIFICATIVA_MAX);
+  if (aceitaComodato) {
+    const cmd = comodatoParaEnviar(rascunho.comodato);
+    if (cmd.length) corpo.comodato = cmd;
+  }
+  if (temRecolhimentoComodato && rascunho.comodatoDevolvido === true) {
+    corpo.comodato_devolvido = true;
+  }
   return corpo;
 }
 

@@ -220,6 +220,7 @@ const ERROS = {
   status_desconhecido: 'O status que o SGP mostra não é reconhecido: não dá para aceitar.',
   ja_concluida: 'Este item já foi concluído.',
   ja_concluido: 'Este recolhimento já foi concluído.',
+  recolhimento_com_os: 'Este recolhimento tem OS de retirada em aberto: conclua pela OS (ou cancele a OS antes).',
   cadastro_desligado: 'O cadastro próprio está desligado no servidor.',
   usar_cancelamento: 'O SGP mostra este contrato cancelado: cancelar aqui é pelo fluxo de cancelamento (com prévia e número digitado), não aceitando a divergência.',
   valor_mudou: 'O valor do SGP mudou desde que a lista foi lida. Recarreguei: confira o valor novo antes de aceitar.',

@@ -43,8 +43,9 @@ export function AvisoCortada({ cortada }) {
  * Dois toques: escolhe a opcao, escreve a nota se quiser, confirma.
  * `marcavel` (fatia A5): { campo, rotulo, dica } — caixa que, marcada, manda `campo: true`
  * (ex.: "equipamento devolvido" no recolhimento). Nasce DESMARCADA: e confirmacao de quem fez.
+ * `aviso` (fatia E4): alerta opcional mostrado na confirmacao (ex.: recolhimento ja tem OS aberta).
  */
-export function Concluir({ url, opcoes, onFeito, textoFeito, marcavel = null }) {
+export function Concluir({ url, opcoes, onFeito, textoFeito, marcavel = null, aviso = null }) {
   const [escolha, setEscolha] = useState(null);
   const [nota, setNota] = useState('');
   const [marcado, setMarcado] = useState(false);
@@ -81,6 +82,7 @@ export function Concluir({ url, opcoes, onFeito, textoFeito, marcavel = null }) 
   }
   return (
     <div className="cad-concluir">
+      {aviso && <div className="aviso aviso-alerta mb-2" role="alert"><span className="aviso-corpo">{aviso}</span></div>}
       <div className="campo">
         <label className="rotulo" htmlFor={idNota}>Nota (opcional)</label>
         <input id={idNota} className="entrada" value={nota} maxLength={300} onChange={(e) => setNota(e.target.value)} />
