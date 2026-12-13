@@ -223,14 +223,14 @@ export function Recolhimentos() {
               {Array.isArray(it.comodato_devolvidos) && it.comodato_devolvidos.length > 0 && (
                 <div className="aud-meta"><span>{textoComodato(it.comodato_devolvidos.length)} devolvido no comodato</span></div>
               )}
-              {osLigada && it.os_id && (
+              {it.os_id && estadoOs.estado !== 'desligado' && (
                 <div className="aud-meta">
-                  {veOs
+                  {osLigada && veOs
                     ? <Link className="cad-link" to={linkOs(it.os_id)}>OS de retirada {it.os_numero || it.os_id} <FiArrowRight aria-hidden="true" /></Link>
                     : <span>OS de retirada {it.os_numero || it.os_id}</span>}
                 </div>
               )}
-              {it.estado === 'aberto' && osLigada && despacha && (
+              {it.estado === 'aberto' && osLigada && despacha && !it.os_id && (
                 <div className="cad-acoes">
                   <button type="button" className="btn btn-primario cad-btn" onClick={() => setFolhaItem(it)}>
                     Gerar OS de retirada
@@ -243,6 +243,18 @@ export function Recolhimentos() {
                   opcoes={OPCOES}
                   onFeito={aoFeito}
                   marcavel={comodatoDoItem(it)}
+                  aviso={it.os_id && estadoOs.estado !== 'desligado' ? (
+                    <>
+                      Há OS de retirada aberta ({it.os_numero || it.os_id}). Concluir por aqui fecha só o recolhimento e não encerra a OS
+                      {osLigada && veOs && (
+                        <>
+                          {' · '}
+                          <Link className="cad-link" to={linkOs(it.os_id)}>Abrir OS <FiArrowRight aria-hidden="true" /></Link>
+                        </>
+                      )}
+                      .
+                    </>
+                  ) : null}
                   textoFeito={(_, { marcado } = {}) => `Contrato ${it.contrato_id}: equipamento recolhido${marcado ? ' e devolvido no comodato' : ''}.`}
                 />
               )}

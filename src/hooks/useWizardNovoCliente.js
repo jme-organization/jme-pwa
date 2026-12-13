@@ -37,9 +37,15 @@ function juntar(base, salvo) {
   for (const k of Object.keys(base)) {
     const b = base[k];
     const s = salvo[k];
-    if (b && typeof b === 'object' && !Array.isArray(b)) saida[k] = juntar(b, s);
-    else if (s !== undefined && typeof s === typeof b) saida[k] = s;
-    else if (s !== undefined && b === '' && typeof s === 'number') saida[k] = s;
+    if (Array.isArray(b)) {
+      if (Array.isArray(s)) saida[k] = s.filter((x) => x !== null && x !== undefined).map(String);
+    } else if (b && typeof b === 'object') {
+      saida[k] = juntar(b, s);
+    } else if (s !== undefined && typeof s === typeof b) {
+      saida[k] = s;
+    } else if (s !== undefined && b === '' && typeof s === 'number') {
+      saida[k] = s;
+    }
   }
   return saida;
 }
@@ -105,7 +111,8 @@ export function useWizardNovoCliente({
   }, []);
   const mudarInstalacao = useCallback((mudanca) => {
     setInstalacao((i) => ({ ...i, ...mudanca }));
-    setErrosInstalacao((e) => Object.fromEntries(Object.entries(e).filter(([k]) => !(k in mudanca))));
+    setErrosInstalacao((e) => Object.fromEntries(Object.entries(e).filter(([k]) => k !== 'geral' && !(k in mudanca))));
+    setErrosServidor((l) => (l.some((x) => x.campo === 'instalacao') ? l.filter((x) => x.campo !== 'instalacao') : l));
   }, []);
 
   // ── defaults (so preenchem campo vazio, e so depois de decidido o rascunho) ──
@@ -158,13 +165,14 @@ export function useWizardNovoCliente({
   useEffect(() => {
     if (rascunho || resultado || !armazem) return;
     if (!formTemDado(form) && !existente) return;
-    gravarRascunho(armazem, usuarioId, { form, passo, existente, chave });
-  }, [rascunho, resultado, armazem, usuarioId, form, passo, existente, chave]);
+    gravarRascunho(armazem, usuarioId, { form, passo, existente, chave, instalacao });
+  }, [rascunho, resultado, armazem, usuarioId, form, passo, existente, chave, instalacao]);
 
   const continuarRascunho = useCallback(() => {
     if (!rascunho) return;
     setForm(juntar(formVazio(), rascunho.form));
     setExistente(rascunho.existente || null);
+    setInstalacao(rascunho.instalacao ? juntar(instalacaoVazia(), rascunho.instalacao) : instalacaoVazia());
     if (rascunho.chave?.chave) setChave({ chave: rascunho.chave.chave });
     const p = Math.max(0, Math.min(3, Number(rascunho.passo) || 0));
     setFeitos(Array.from({ length: p }, (_, i) => i));
@@ -275,6 +283,8 @@ export function useWizardNovoCliente({
   const aplicarErros = useCallback((lista) => {
     setErrosServidor(lista);
     setErrosCampo(errosPorCampo(lista));
+    const erroInst = lista.find((x) => x.campo === 'instalacao');
+    if (erroInst) setErrosInstalacao((prev) => ({ ...prev, geral: erroInst.mensagem }));
   }, []);
 
   // So a ultima previa vale: "Tentar de novo" ou voltar/entrar no passo 4 com uma
@@ -326,7 +336,10 @@ export function useWizardNovoCliente({
       const errsInst = errosInstalacaoWizard(instalacao);
       setErrosInstalacao(errsInst);
       if (Object.keys(errsInst).length) return null;
+    } else {
+      setErrosInstalacao({});
     }
+    setErrosServidor((l) => (l.some((x) => x.campo === 'instalacao') ? l.filter((x) => x.campo !== 'instalacao') : l));
     const corpo = montarCorpo(form, { existente: Boolean(existente), podeInstalado });
     const instCorpo = querInst ? corpoInstalacaoWizard(instalacao) : undefined;
     // chaveNova so vem do botao "Criar como pedido novo", depois da confirmacao.

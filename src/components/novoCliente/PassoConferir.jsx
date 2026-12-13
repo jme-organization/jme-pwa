@@ -88,6 +88,11 @@ function BlocoInstalacao({ instalacao, onMudar, erros, pessoas }) {
   return (
     <section className="wiz-bloco" aria-label="Instalação">
       <div className="wiz-bloco-cab"><h3 className="wiz-bloco-titulo">Ordem de serviço de instalação</h3></div>
+      {erros?.geral && (
+        <div className="aviso aviso-erro mb-2" role="alert">
+          <span className="aviso-corpo">{erros.geral}</span>
+        </div>
+      )}
       <label className="marcavel wiz-marcavel">
         <input
           type="checkbox" id="nc-instalacao-ativo" checked={Boolean(instalacao?.ativo)}

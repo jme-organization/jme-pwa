@@ -11,7 +11,19 @@ import { ehRecusaDePermissao } from '../../utils/acoesRede';
 import { novaChaveA5, textoErroA5, textoItemComodato } from '../../utils/cadastroA5';
 import { avisar } from '../../utils/toast';
 
-function OfertaRegistrarComodatoItem({ contratoId, item }) {
+const norm = (v) => (v ? String(v).trim().toUpperCase() : '');
+
+function mesmaPeca(a, b) {
+  const sa = norm(a?.serial);
+  const sb = norm(b?.serial);
+  if (sa && sb) return sa === sb;
+  const ma = norm(a?.mac);
+  const mb = norm(b?.mac);
+  if (ma && mb) return ma === mb;
+  return false;
+}
+
+function OfertaRegistrarComodatoItem({ contratoId, item, erroInicial = '' }) {
   const [estado, setEstado] = useState('pendente'); // pendente | enviando | feito
   const [erro, setErro] = useState('');
   const chave = useRef(novaChaveA5('oscmd'));
@@ -53,9 +65,13 @@ function OfertaRegistrarComodatoItem({ contratoId, item }) {
     );
   }
   return (
-    <div className="aviso aviso-alerta" role="status">
+    <div className="aviso aviso-alerta" role={erroInicial ? 'alert' : 'status'}>
       <span className="aviso-corpo">
-        Equipamento ainda não registrado no comodato: <strong>{desc}</strong>.
+        {erroInicial ? (
+          <>Não consegui registrar <strong>{desc}</strong> no comodato{!erro ? `: ${erroInicial}.` : '.'}</>
+        ) : (
+          <>Equipamento ainda não registrado no comodato: <strong>{desc}</strong>.</>
+        )}
         {erro && <span className="aviso-detalhe">{erro}</span>}
         <span className="cad-acoes mt-1">
           <button type="button" className="btn btn-primario cad-btn" disabled={estado === 'enviando'} onClick={registrar}>
@@ -80,6 +96,19 @@ export function OfertasConcluidaOs({ resultado, podeEncerrar }) {
   const rec = resultado.recolhimento;
   const ofertas = resultado.ofertas && typeof resultado.ofertas === 'object' ? resultado.ofertas : {};
   const ofertaCmd = ofertas.registrar_comodato;
+  const itensOferta = ofertaCmd?.contrato_id && Array.isArray(ofertaCmd.itens) ? ofertaCmd.itens : [];
+
+  // Junta o item que falhou com a oferta "Registrar agora" para nao duplicar na tela.
+  const falhosUsados = new Set();
+  const ofertasComErro = itensOferta.map((it) => {
+    const idx = falhos.findIndex((f, i) => !falhosUsados.has(i) && mesmaPeca(f, it));
+    if (idx >= 0) {
+      falhosUsados.add(idx);
+      return { item: it, erroInicial: falhos[idx].erro || 'recusado pelo servidor' };
+    }
+    return { item: it, erroInicial: '' };
+  });
+  const falhosSemOferta = falhos.filter((_, i) => !falhosUsados.has(i));
 
   const temAlgo = Boolean(oc?.id || registrados.length || falhos.length || rec || Object.keys(ofertas).length);
   if (!temAlgo) return null;
@@ -112,7 +141,7 @@ export function OfertasConcluidaOs({ resultado, podeEncerrar }) {
         </div>
       ))}
 
-      {falhos.map((c, i) => (
+      {falhosSemOferta.map((c, i) => (
         <div key={`${c.serial || c.mac || i}`} className="aviso aviso-alerta" role="alert">
           <span className="aviso-corpo">
             Não consegui registrar {c.serial || c.mac || 'o equipamento'} no comodato: {c.erro || 'recusado pelo servidor'}.
@@ -130,8 +159,13 @@ export function OfertasConcluidaOs({ resultado, podeEncerrar }) {
         </div>
       )}
 
-      {ofertaCmd?.contrato_id && Array.isArray(ofertaCmd.itens) && ofertaCmd.itens.map((it, i) => (
-        <OfertaRegistrarComodatoItem key={`${it.tipo}-${it.serial || it.mac || i}`} contratoId={ofertaCmd.contrato_id} item={it} />
+      {ofertasComErro.map(({ item: it, erroInicial }, i) => (
+        <OfertaRegistrarComodatoItem
+          key={`${it.tipo}-${it.serial || it.mac || i}`}
+          contratoId={ofertaCmd.contrato_id}
+          item={it}
+          erroInicial={erroInicial}
+        />
       ))}
 
       {ofertas.ativar_contrato?.contrato_id && (

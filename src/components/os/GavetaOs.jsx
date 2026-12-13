@@ -238,7 +238,7 @@ export function GavetaOs({ id, eu, pode, pessoas, onFechar, onMudou }) {
                 </section>
               )}
 
-              {os.em_aberto && os.contrato_id && pode('rede.ver') && (despacha || membro) && (
+              {os.em_aberto && (os.sgp_contrato_id || os.contrato_id) && pode('rede.ver') && (despacha || membro) && (
                 <RedeDaOs os={os} podeClientesVer={pode('clientes.ver')} onAcaoEnviada={reler} />
               )}
 

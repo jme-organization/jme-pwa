@@ -36,6 +36,8 @@ import { PageNovoCliente } from './novoCliente';
 import { PageCadastro } from './cadastro';
 import { PageOs } from './os';
 import { ConexaoAgora } from '../components/acoes/ConexaoAgora';
+import { RedeDaOs } from '../components/os/RedeDaOs';
+import { OfertasConcluidaOs } from '../components/os/OfertasConcluidaOs';
 import { esquecerEstadoCadastro } from '../hooks/useCadastroEstado';
 import { esquecerEstadoOs } from '../hooks/useOsEstado';
 import { esquecerFilaFotos } from '../hooks/useFotosOs';
@@ -224,6 +226,70 @@ describe('Cenário: Instalação pelo wizard', () => {
     ));
     expect(await screen.findByRole('link', { name: /Abrir OS/ })).toBeTruthy();
   });
+
+  it('400 instalacao_invalida aparece dentro do bloco de instalacao e limpa ao editar', async () => {
+    servir({
+      '/api/cadastro/estado': () => Promise.resolve(ESTADO_CAD),
+      '/api/gestao/pops': () => Promise.resolve({ pops: [{ id: 1, nome: 'JME-PE' }] }),
+      '/api/planos': () => Promise.resolve({ planos: [{ id: 'p1', nome: 'Fibra 200', valor_centavos: 9990 }] }),
+      '/api/cadastro/clientes/verificar': () => Promise.resolve({ ok: true, valido: true, existentes: [], existe: false }),
+      '/api/cadastro/sugerir-login': () => Promise.resolve({ ok: true, sugestao: 'maria.teste', conferido: null }),
+      '/api/atendimento/os': () => Promise.resolve({ ok: true, itens: [], proximo: null }),
+      '/api/atendimento/os/tecnicos': () => Promise.resolve({ ok: true, tecnicos: [{ id: 'tec1', nome: 'Tito' }] }),
+    });
+    postMock.mockImplementation((url) => {
+      if (url.endsWith('/simular')) return Promise.resolve(SIMULAR_OK);
+      if (url === '/api/cadastro/clientes') {
+        return Promise.reject(erroHttp(400, { codigo: 'instalacao_invalida', erro: 'Data fora da janela permitida' }));
+      }
+      return Promise.reject(erroHttp(404));
+    });
+
+    desenhar('/painel/clientes/novo');
+    await avancarWizardAteConferir();
+    fireEvent.click(await screen.findByLabelText(/Agendar instalação/));
+    fireEvent.click(screen.getByRole('button', { name: /Criar cliente/ }));
+
+    const bloco = screen.getByRole('region', { name: 'Instalação' });
+    expect(await within(bloco).findByText('Data fora da janela permitida')).toBeTruthy();
+
+    fireEvent.change(within(bloco).getByLabelText(/Observação para a visita/), { target: { value: 'Ligar antes' } });
+    expect(within(bloco).queryByText('Data fora da janela permitida')).toBeNull();
+  });
+
+  it('rascunho do wizard guarda e restaura os dados de instalacao', async () => {
+    servir({
+      '/api/cadastro/estado': () => Promise.resolve(ESTADO_CAD),
+      '/api/gestao/pops': () => Promise.resolve({ pops: [{ id: 1, nome: 'JME-PE' }] }),
+      '/api/planos': () => Promise.resolve({ planos: [{ id: 'p1', nome: 'Fibra 200', valor_centavos: 9990 }] }),
+      '/api/cadastro/clientes/verificar': () => Promise.resolve({ ok: true, valido: true, existentes: [], existe: false }),
+      '/api/cadastro/sugerir-login': () => Promise.resolve({ ok: true, sugestao: 'maria.teste', conferido: null }),
+      '/api/atendimento/os': () => Promise.resolve({ ok: true, itens: [], proximo: null }),
+      '/api/atendimento/os/tecnicos': () => Promise.resolve({ ok: true, tecnicos: [{ id: 'tec1', nome: 'Tito' }] }),
+    });
+    postMock.mockImplementation((url) => (url.endsWith('/simular') ? Promise.resolve(SIMULAR_OK) : Promise.reject(erroHttp(404))));
+
+    const { unmount } = desenhar('/painel/clientes/novo');
+    await avancarWizardAteConferir();
+    const bloco = screen.getByRole('region', { name: 'Instalação' });
+    fireEvent.click(within(bloco).getByLabelText(/Agendar instalação/));
+    await waitFor(() => expect(within(bloco).getByRole('option', { name: 'Tito' })).toBeTruthy());
+    fireEvent.change(within(bloco).getByLabelText('Técnico'), { target: { value: 'tec1' } });
+    fireEvent.click(within(bloco).getByLabelText(/Marcar dia e janela agora/));
+    fireEvent.click(within(bloco).getByRole('radio', { name: 'Tarde' }));
+    fireEvent.change(within(bloco).getByLabelText(/Observação para a visita/), { target: { value: 'Portão azul' } });
+    unmount();
+
+    desenhar('/painel/clientes/novo');
+    fireEvent.click(await screen.findByRole('button', { name: 'Continuar de onde parei' }));
+    await screen.findByRole('heading', { name: 'Conferir' });
+    const blocoRestaurado = await screen.findByRole('region', { name: 'Instalação' });
+    expect(within(blocoRestaurado).getByLabelText(/Agendar instalação/).checked).toBe(true);
+    await waitFor(() => expect(within(blocoRestaurado).getByLabelText('Técnico').value).toBe('tec1'));
+    expect(within(blocoRestaurado).getByLabelText(/Marcar dia e janela agora/).checked).toBe(true);
+    expect(within(blocoRestaurado).getByRole('radio', { name: 'Tarde' }).getAttribute('aria-checked')).toBe('true');
+    expect(within(blocoRestaurado).getByLabelText(/Observação para a visita/).value).toBe('Portão azul');
+  });
 });
 
 describe('Cenário: OS desligada', () => {
@@ -295,6 +361,30 @@ describe('Recolhimento com OS ligada: gerar OS de retirada', () => {
     expect(await screen.findByText(/OS de retirada OS-2026-000200 gerada/)).toBeTruthy();
     expect(screen.getByRole('link', { name: /Abrir OS/ }).getAttribute('href')).toBe('/painel/os?status=todas&os=os-ret-1');
   });
+
+  it('quando o recolhimento ja tem os_id, esconde "Gerar OS de retirada", mostra link da OS e avisa no Concluir', async () => {
+    servir({
+      '/api/cadastro/estado': () => Promise.resolve(ESTADO_CAD),
+      '/api/atendimento/os': () => Promise.resolve({ ok: true, itens: [], proximo: null }),
+      '/api/cadastro/recolhimentos': () => Promise.resolve({
+        ok: true,
+        itens: [{
+          id: 'rec2', contrato_id: '102', pop_id: '1', estado: 'aberto',
+          os_id: 'os-ret-9', os_numero: 'OS-2026-000209',
+          equipamentos: [{ serial: 'ZTEG9' }], criado_em: '2026-12-10T10:00:00Z',
+        }],
+      }),
+    });
+
+    desenhar('/painel/cadastro?aba=recolhimentos');
+    const link = await screen.findByRole('link', { name: /OS de retirada OS-2026-000209/ });
+    expect(link.getAttribute('href')).toBe('/painel/os?status=todas&os=os-ret-9');
+    expect(screen.queryByRole('button', { name: 'Gerar OS de retirada' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Equipamento recolhido' }));
+    const alerta = await screen.findByRole('alert');
+    expect(alerta.textContent).toMatch(/Há OS de retirada aberta \(OS-2026-000209\)/);
+  });
 });
 
 describe('Cenário: Comodato na conclusão', () => {
@@ -351,8 +441,11 @@ describe('Cenário: Comodato na conclusão', () => {
     ));
 
     expect(await screen.findByText(/Comodato registrado: ONU · ZTEG12345678/)).toBeTruthy();
-    expect(screen.getByText(/Não consegui registrar ROUT9999/)).toBeTruthy();
-    const btnOferta = screen.getByRole('button', { name: 'Registrar agora' });
+    // Item que falhou + oferta "Registrar agora" aparece uma unica vez (juntos no mesmo aviso)
+    expect(screen.getAllByText(/ROUT9999/)).toHaveLength(1);
+    const alertaFalha = screen.getByRole('alert');
+    expect(alertaFalha.textContent).toMatch(/Não consegui registrar Roteador · ROUT9999 no comodato: Serial em uso em outro contrato/);
+    const btnOferta = within(alertaFalha).getByRole('button', { name: 'Registrar agora' });
     fireEvent.click(btnOferta);
 
     await waitFor(() => expect(postMock).toHaveBeenCalledWith(
@@ -361,6 +454,28 @@ describe('Cenário: Comodato na conclusão', () => {
       30000,
     ));
     expect(await screen.findByText(/Comodato registrado: Roteador · ROUT9999/)).toBeTruthy();
+    expect(screen.queryByText(/Não consegui registrar/)).toBeNull();
+  });
+
+  it('OfertasConcluidaOs mantem alerta separado so para falha sem oferta correspondente', () => {
+    render(
+      <MemoryRouter>
+        <OfertasConcluidaOs
+          resultado={{
+            comodato: [
+              { ok: false, erro: 'Em outro contrato', serial: 'SER-1' },
+              { ok: false, erro: 'Sem permissão', serial: 'SER-2' },
+            ],
+            ofertas: {
+              registrar_comodato: { contrato_id: '900', itens: [{ tipo: 'onu', serial: 'SER-1' }] },
+            },
+          }}
+        />
+      </MemoryRouter>,
+    );
+    expect(screen.getAllByText(/SER-1/)).toHaveLength(1);
+    expect(screen.getAllByText(/SER-2/)).toHaveLength(1);
+    expect(screen.getByText(/Sem permissão/)).toBeTruthy();
   });
 
   it('OS de recolhimento mostra caixa "Equipamento devolvido" desmarcada e envia comodato_devolvido ao marcar', async () => {
@@ -505,6 +620,52 @@ describe('Cenário: Ação de rede dentro da OS (exige_os, os_id, job_rede e dia
       expect.objectContaining({ serial: '48575443DDDD0001', contratoId: '100', os_id: 's-wiz' }),
       30000,
     ));
+  });
+
+  it('tecnico sem clientes.ver ve o bloco de rede quando a OS traz sgp_contrato_id (sem chamar /cadastro/contratos)', async () => {
+    permissoes = ['os.ver', 'os.executar', 'rede.ver'];
+    const osSgp = umaOs('s-sgp', { contrato_id: 'kSgp', sgp_contrato_id: '100' });
+    servir({
+      '/api/atendimento/os': () => Promise.resolve({ ok: true, itens: [osSgp], proximo: null }),
+      '/api/atendimento/os/s-sgp': () => Promise.resolve({ ok: true, os: osSgp, eventos: [], checklist: { itens: [], faltando: [], limite_fotos: 10 } }),
+      '/api/rede/servico/100': () => Promise.resolve({ ...PREVIA_REDE, contrato: { id: '100', pop: 'JME-PE', popId: '1', cliente: 'Cliente Teste' } }),
+    });
+
+    desenhar('/painel/os?os=s-sgp');
+    expect(await screen.findByRole('button', { name: 'Reiniciar ONU' })).toBeTruthy();
+    expect(getMock.mock.calls.some(([u]) => u.startsWith('/api/cadastro/contratos/'))).toBe(false);
+    expect(getMock.mock.calls.some(([u]) => u === '/api/rede/servico/100')).toBe(true);
+
+    // Backend novo devolvendo sgp_contrato_id: null (campo presente, sem SGP): nao chama o fallback
+    cleanup();
+    getMock.mockClear();
+    servir({});
+    render(<MemoryRouter><RedeDaOs os={umaOs('s-nulo', { contrato_id: 'kSemSgp', sgp_contrato_id: null })} podeClientesVer /></MemoryRouter>);
+    await waitFor(() => expect(getMock).toHaveBeenCalledWith('/api/rede/servico/kSemSgp', 20000));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(getMock.mock.calls.some(([u]) => u.startsWith('/api/cadastro/contratos/'))).toBe(false);
+  });
+
+  it('RedeDaOs descarta resposta atrasada do fallback quando a OS muda antes dela voltar', async () => {
+    let resolverContrato1;
+    servir({
+      '/api/cadastro/contratos/k1': () => new Promise((resolve) => { resolverContrato1 = resolve; }),
+      '/api/cadastro/contratos/k2': () => Promise.resolve({ ok: true, contrato: { id: 'k2', sgp_contrato_id: null } }),
+      '/api/rede/servico/100': () => Promise.resolve(PREVIA_REDE),
+    });
+
+    const os1 = umaOs('s1', { contrato_id: 'k1' });
+    const os2 = umaOs('s2', { contrato_id: 'k2' });
+    const { rerender } = render(<MemoryRouter><RedeDaOs os={os1} podeClientesVer /></MemoryRouter>);
+
+    await waitFor(() => expect(resolverContrato1).toBeTypeOf('function'));
+    rerender(<MemoryRouter><RedeDaOs os={os2} podeClientesVer /></MemoryRouter>);
+
+    resolverContrato1({ ok: true, contrato: { id: 'k1', sgp_contrato_id: '100' } });
+    await new Promise((r) => setTimeout(r, 20));
+
+    expect(getMock.mock.calls.some(([u]) => u === '/api/rede/servico/100')).toBe(false);
+    expect(screen.queryByRole('button', { name: 'Reiniciar ONU' })).toBeNull();
   });
 });
 

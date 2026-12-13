@@ -1,38 +1,56 @@
 // src/components/os/RedeDaOs.jsx — acoes de rede da fase D dentro da gaveta da
 // OS (fatia E4), levando `os_id` em cada escrita.
 //
-// O backend (`services/redeOs.js`) casa a acao pelo `sgp_contrato_id` do
-// contrato da OS (nunca pelo nosso id cru). Quando `os.contrato_id` ja e o id
-// do SGP (contratos importados), `GET /api/rede/servico/:id` responde de cara.
-// Se devolver 404 (contrato criado no wizard ja ligado ao SGP) e a pessoa tem
-// `clientes.ver`, consultamos `GET /api/cadastro/contratos/:id` uma vez para
-// achar o `sgp_contrato_id`. Sem SGP ou sem rota de rede: o bloco some.
-import React, { useCallback, useEffect, useState } from 'react';
+// O backend (`GET /api/atendimento/os/:id`, PR #37) devolve `os.sgp_contrato_id`
+// ja resolvido (nunca o id interno cru). Usamos esse campo primeiro — assim o
+// tecnico sem `clientes.ver` ve o bloco de rede direto.
+// Fallback so quando `os.sgp_contrato_id` vier ausente (`undefined`, backend
+// antigo): tenta `os.contrato_id` e, se der 404 com `clientes.ver`, consulta
+// `GET /api/cadastro/contratos/:id` uma vez, descartando a resposta se a OS
+// mudar ou desmontar antes dela voltar. Sem SGP ou sem rota de rede: o bloco some.
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../api/client';
 import { ConexaoAgora } from '../acoes/ConexaoAgora';
 
 export function RedeDaOs({ os, podeClientesVer = false, onAcaoEnviada }) {
-  const inicial = os?.sgp_contrato_id ? String(os.sgp_contrato_id) : (os?.contrato_id ? String(os.contrato_id) : '');
-  const [contratoRedeId, setContratoRedeId] = useState(inicial);
-  const [buscouSgp, setBuscouSgp] = useState(Boolean(os?.sgp_contrato_id));
+  const sgpDaOs = os?.sgp_contrato_id !== undefined && os?.sgp_contrato_id !== null
+    ? String(os.sgp_contrato_id).trim()
+    : '';
+  const sgpAusente = os?.sgp_contrato_id === undefined;
+  const inicial = sgpDaOs || (os?.contrato_id ? String(os.contrato_id).trim() : '');
+
+  // Fallback resolvido (so backend antigo sem `os.sgp_contrato_id`), preso ao os.id.
+  const [fallback, setFallback] = useState({ osId: null, contratoId: '' });
+  const osIdAtual = useRef(os?.id ?? null);
+  osIdAtual.current = os?.id ?? null;
+  const estadoEfeito = useRef({ osId: os?.id ?? null, vivo: true, buscou: false });
 
   useEffect(() => {
-    setContratoRedeId(inicial);
-    setBuscouSgp(Boolean(os?.sgp_contrato_id));
-  }, [os?.id, inicial, os?.sgp_contrato_id]);
+    const alvo = { osId: os?.id ?? null, vivo: true, buscou: false };
+    estadoEfeito.current = alvo;
+    return () => { alvo.vivo = false; };
+  }, [os?.id, os?.contrato_id, sgpDaOs]);
 
   const resolverSgp = useCallback(() => {
-    if (buscouSgp || !podeClientesVer || !os?.contrato_id) return;
-    setBuscouSgp(true);
-    api.get(`/api/cadastro/contratos/${encodeURIComponent(os.contrato_id)}`)
+    if (!sgpAusente || !podeClientesVer || !os?.contrato_id) return;
+    const alvo = estadoEfeito.current;
+    if (!alvo.vivo || alvo.buscou || alvo.osId !== os.id) return;
+    alvo.buscou = true;
+    const idPedido = os.id;
+    const contratoPedido = String(os.contrato_id).trim();
+    api.get(`/api/cadastro/contratos/${encodeURIComponent(contratoPedido)}`)
       .then((r) => {
+        if (!alvo.vivo || osIdAtual.current !== idPedido) return;
         const sgpId = r?.contrato?.sgp_contrato_id;
-        if (sgpId !== undefined && sgpId !== null && String(sgpId).trim() && String(sgpId).trim() !== String(os.contrato_id)) {
-          setContratoRedeId(String(sgpId).trim());
+        const limpo = sgpId !== undefined && sgpId !== null ? String(sgpId).trim() : '';
+        if (limpo && limpo !== contratoPedido) {
+          setFallback({ osId: idPedido, contratoId: limpo });
         }
       })
       .catch(() => { /* contrato sem SGP ou sem acesso: o bloco segue oculto */ });
-  }, [buscouSgp, podeClientesVer, os?.contrato_id]);
+  }, [sgpAusente, podeClientesVer, os?.id, os?.contrato_id]);
+
+  const contratoRedeId = sgpDaOs || (fallback.osId === os?.id && fallback.contratoId ? fallback.contratoId : inicial);
 
   if (!os?.em_aberto || !contratoRedeId) return null;
   return (
@@ -41,7 +59,7 @@ export function RedeDaOs({ os, podeClientesVer = false, onAcaoEnviada }) {
       contratoId={contratoRedeId}
       osId={os.id}
       onAcaoEnviada={onAcaoEnviada}
-      onNaoEncontrado={resolverSgp}
+      onNaoEncontrado={sgpAusente ? resolverSgp : null}
     />
   );
 }

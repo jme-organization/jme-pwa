@@ -393,7 +393,8 @@ export function interpretarErro(err) {
   const codigo = c.codigo;
   if (s === 400) {
     if (codigo === 'instalacao_invalida') {
-      return { tipo: 'campos', erros: [{ campo: 'instalacao', passo: 3, mensagem: c.erro || 'Confira os dados do agendamento da instalação.' }], mensagem: c.erro || 'Confira os dados da instalação.' };
+      const msg = c.erro || 'Confira os dados do agendamento da instalação.';
+      return { tipo: 'campos', codigo, erros: [{ campo: 'instalacao', passo: 3, mensagem: msg }], mensagem: msg };
     }
     const erros = mapearErros(c.erros?.length ? c.erros : [{ campo: c.campo || 'chave', mensagem: c.erro, codigo }]);
     return { tipo: 'campos', erros, mensagem: 'Há dados para corrigir.' };
