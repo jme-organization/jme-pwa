@@ -7,6 +7,7 @@
 // Senha NUNCA entra aqui: o backend recusa (400) qualquer chave do corpo que
 // case com /senha|pass|secret|token/. Nenhum campo do formulario tem esse nome.
 import { isValidCPF, isValidCNPJ, isValidEmail, normalizarCNPJ } from './validadores';
+import { corpoGerarAtalhoOs, errosGerarAtalhoOs, hojeBrt, linhasSobreposicao, linkOs, rotuloStatusOs } from './os';
 
 export const PASSOS = [
   { id: 'quem', rotulo: 'Quem' },
@@ -391,6 +392,9 @@ export function interpretarErro(err) {
   const c = err?.corpo || {};
   const codigo = c.codigo;
   if (s === 400) {
+    if (codigo === 'instalacao_invalida') {
+      return { tipo: 'campos', erros: [{ campo: 'instalacao', passo: 3, mensagem: c.erro || 'Confira os dados do agendamento da instalação.' }], mensagem: c.erro || 'Confira os dados da instalação.' };
+    }
     const erros = mapearErros(c.erros?.length ? c.erros : [{ campo: c.campo || 'chave', mensagem: c.erro, codigo }]);
     return { tipo: 'campos', erros, mensagem: 'Há dados para corrigir.' };
   }
@@ -417,6 +421,9 @@ export function interpretarErro(err) {
     return { tipo: 'chave', erros: [], contratoId: c.contrato_id || null, mensagem: 'Este pedido já criou um cadastro com outros dados.' };
   }
   if (s === 403) {
+    if (codigo === 'instalacao_sem_permissao') {
+      return { tipo: 'permissao', erros: [], mensagem: 'Gerar OS de instalação pede permissão de despacho: desmarque "Agendar instalação" ou peça a quem despacha.' };
+    }
     if (codigo === 'instalado_requer_acesso_total') {
       return { tipo: 'permissao', erros: [{ campo: 'plano.instalado', passo: 2, mensagem: FRASE_CODIGO.instalado_requer_acesso_total }], mensagem: FRASE_CODIGO.instalado_requer_acesso_total };
     }
@@ -429,7 +436,12 @@ export function interpretarErro(err) {
     return { tipo: 'permissao', erros: [], mensagem: c.erro || 'Sem permissão para cadastrar cliente.' };
   }
   if (s === 404) return { tipo: 'sumiu', erros: [], mensagem: 'Cliente não encontrado (ou fora do seu acesso).' };
-  if (s === 503) return { tipo: 'desligado', erros: [], mensagem: 'O cadastro próprio foi desligado no servidor.' };
+  if (s === 503) {
+    if (codigo === 'atendimento_desligado') {
+      return { tipo: 'desligado', erros: [], mensagem: 'O atendimento novo está desligado no servidor: desmarque "Agendar instalação" para cadastrar sem a OS.' };
+    }
+    return { tipo: 'desligado', erros: [], mensagem: 'O cadastro próprio foi desligado no servidor.' };
+  }
   if (!s) return { tipo: 'rede', erros: [], mensagem: err?.message || 'Não consegui falar com o servidor.' };
   return { tipo: 'servidor', erros: [], mensagem: c.erro || err?.message || 'O servidor falhou.' };
 }
@@ -549,6 +561,25 @@ export function resumoRascunho(r) {
   return `${nome}${hora ? ` · salvo em ${dia} às ${hora}` : ''}`;
 }
 
+// ── fatia E4: "agendar instalacao" no wizard ──
+
+export const instalacaoVazia = (hoje = hojeBrt()) => ({
+  ativo: false, prioridade: '', descricao: '', tecnico: '', auxiliares: [], agendar: false, data: hoje, janela: 'manha', hora: '',
+});
+
+/** Erros locais do bloco "Agendar instalacao" antes de criar. */
+export function errosInstalacaoWizard(inst, { hoje = hojeBrt() } = {}) {
+  if (!inst?.ativo) return {};
+  return errosGerarAtalhoOs(inst, { hoje });
+}
+
+/** Valor do campo `instalacao` no POST /clientes (ou undefined se desmarcado). */
+export function corpoInstalacaoWizard(inst) {
+  if (!inst?.ativo) return undefined;
+  const corpo = corpoGerarAtalhoOs(inst);
+  return Object.keys(corpo).length ? corpo : true;
+}
+
 // ── resposta do criar ──
 
 export const LINK_APLICAR_SGP = '/painel/cadastro?aba=aplicar';
@@ -558,6 +589,23 @@ export function linhasDoResultado(r) {
   const linhas = [];
   if (!r) return linhas;
   if (r.repetido) linhas.push({ tom: 'info', texto: 'Este cadastro já tinha sido criado (clique repetido): nada foi feito em dobro.' });
+  if (r.instalacao?.ok && r.instalacao.os?.id) {
+    const os = r.instalacao.os;
+    const prot = r.instalacao.ocorrencia?.protocolo;
+    linhas.push({
+      tom: 'info',
+      texto: `OS de instalação ${os.numero || os.id} ${r.instalacao.repetido ? 'já estava aberta' : 'criada'} (${rotuloStatusOs(os.status)})${prot ? ` · protocolo ${prot}` : ''}.`,
+      link: { to: linkOs(os.id), rotulo: 'Abrir OS' },
+    });
+    for (const l of linhasSobreposicao(r.instalacao.sobreposicao)) {
+      linhas.push({ tom: 'alerta', texto: `Agenda cheia nesse horário (só aviso): ${l}` });
+    }
+  } else if (r.instalacao && r.instalacao.ok === false) {
+    linhas.push({
+      tom: 'alerta',
+      texto: `O cadastro foi criado, mas a OS de instalação não saiu: ${r.instalacao.erro || 'tente gerar depois.'}`,
+    });
+  }
   if (r.rede?.estado === 'aplicar_no_sgp') {
     linhas.push({
       tom: 'alerta',

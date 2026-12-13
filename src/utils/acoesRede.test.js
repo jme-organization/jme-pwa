@@ -197,3 +197,35 @@ describe('guarda da chave (uma por confirmação)', () => {
     expect(textoDoErro(e)).toMatch(/gerou uma confirmação nova/);
   });
 });
+
+describe('fatia E4: exige_os e erros de vinculo com OS', () => {
+  it('fora da OS (ficha), acoes em exige_os ficam travadas com "abra pela OS"; dentro da OS funcionam', () => {
+    const acoes = {
+      derrubar: { estado: 'pode', motivo: null },
+      reset: { estado: 'pode', motivo: null },
+      mac: { estado: 'pedir', motivo: null },
+      autorizar: { estado: 'pode', motivo: null },
+    };
+    const exigeOs = ['rede.reset_onu', 'rede.trocar_mac', 'rede.autorizar_onu'];
+    const ficha = planoDeBotoes(acoes, { exigeOs });
+    const porId = Object.fromEntries(ficha.botoes.map((b) => [b.id, b]));
+    expect(porId.derrubar).toMatchObject({ desabilitado: false, exigeOs: false });
+    expect(porId.reset).toMatchObject({ desabilitado: true, exigeOs: true });
+    expect(porId.reset.aviso).toMatch(/abra pela OS/i);
+    expect(porId.mac).toMatchObject({ desabilitado: true, exigeOs: true });
+    expect(porId.autorizar).toMatchObject({ desabilitado: true, exigeOs: true });
+
+    const naOs = planoDeBotoes(acoes, { exigeOs, osId: 'os1' });
+    expect(naOs.botoes.every((b) => !b.desabilitado && !b.exigeOs)).toBe(true);
+  });
+
+  it('erros E4 viram frase clara e exige_os nao dispara dialogo de permissao', () => {
+    const err = (status, codigo) => Object.assign(new Error('x'), { status, corpo: { codigo } });
+    expect(ehRecusaDePermissao(err(403, 'exige_os'))).toBe(false);
+    expect(textoDoErro(err(403, 'exige_os'))).toMatch(/abra pela OS/i);
+    expect(textoDoErro(err(409, 'os_fechada'))).toMatch(/concluída ou cancelada/);
+    expect(textoDoErro(err(409, 'contrato_sem_sgp'))).toMatch(/SGP/);
+    expect(textoDoErro(err(409, 'os_de_outro_contrato'))).toMatch(/outro contrato/);
+    expect(textoDoErro(err(409, 'login_de_outro_contrato'))).toMatch(/login PPPoE/);
+  });
+});
