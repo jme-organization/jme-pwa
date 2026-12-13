@@ -17,6 +17,7 @@ import { AcoesExecucaoOs } from './AcoesExecucaoOs';
 import { AcoesDespachoOs } from './AcoesDespachoOs';
 import { FolhaAvisoCliente } from './FolhaAvisoCliente';
 import { FotosOs } from './FotosOs';
+import { OfertasConcluidaOs } from './OfertasConcluidaOs';
 import { linhasRespostas } from '../../utils/osChecklist';
 import { baseOs, useEscreverOs } from './comum';
 import {
@@ -31,24 +32,8 @@ import {
 const TEXTO_RASCUNHO = 'Tem um texto escrito e não gravado. Fechar mesmo assim?';
 const podeFechar = (aside) => !aside?.querySelector('[data-edicao-aberta]') || window.confirm(TEXTO_RASCUNHO);
 
-/** Resultado do concluir: so oferece encerrar a ocorrencia, nunca encerra. */
-export function AvisoConcluida({ resultado, podeEncerrar }) {
-  const oc = resultado?.ocorrencia;
-  if (!oc?.id) return null;
-  if (!oc.sugerir_encerrar) {
-    return <div className="aviso aviso-info" role="status"><span className="aviso-corpo">OS concluída. A ocorrência ainda tem {oc.os_em_aberto} OS em aberto.</span></div>;
-  }
-  return (
-    <div className="aviso aviso-info" role="status">
-      <span className="aviso-corpo">
-        OS concluída. Era a última OS da ocorrência:{' '}
-        {podeEncerrar
-          ? <Link className="cad-link" to={linkOcorrencia(oc.id)}>encerrar a ocorrência <FiArrowRight aria-hidden="true" /></Link>
-          : 'avise o escritório para encerrar a ocorrência.'}
-      </span>
-    </div>
-  );
-}
+/** Resultado do concluir: oferta de encerrar ocorrencia, comodato, recolhimento e ofertas E4. */
+export const AvisoConcluida = OfertasConcluidaOs;
 
 /** Erro ao abrir: desligada (404 `os_desligada`) antes do 404 comum, que e "nao existe". */
 export function textoAoAbrir(erro) {
