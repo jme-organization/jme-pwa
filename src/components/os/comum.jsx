@@ -33,7 +33,8 @@ export function AvisoSobreposicao({ lista, nomes }) {
  *   { ok: false, conflito: true, atual, texto } — 409 de versao/transicao: a OS
  *                                            nova ja esta na tela, a folha FICA
  *                                            aberta com o texto da pessoa;
- *   { ok: false, texto }                    — outro erro.
+ *   { ok: false, texto, erro }              — outro erro (`erro` = o do `api`, com
+ *                                            status e corpo: 409 checklist_incompleto).
  * 409 `versao` com a OS ja no status que a acao pedia (toque anterior gravou e
  * a resposta se perdeu) conta como gravado: { ok: true, r: { os: atual } }.
  * `onMudou(os)` poe a versao nova na tela; `reler()` traz a linha do tempo.
@@ -60,7 +61,7 @@ export function useEscreverOs({ onMudou, reler }) {
         reler?.();
         return { ok: false, conflito: true, atual, texto: e?.corpo?.codigo === 'versao' ? textoConflitoOs(atual, acao) : textoErroOs(e) };
       }
-      return { ok: false, texto: textoErroOs(e) };
+      return { ok: false, texto: textoErroOs(e), erro: e };
     } finally {
       setOcupado(false);
     }

@@ -67,7 +67,7 @@ function CartaoMinha({ os, hoje, podeEncerrar, resultado, onDetalhes, onMudou, o
       <span className="a5-item-meta"><span className="cli-mono">{os.numero || '—'}</span>{os.tecnico_nome && <span>Técnico: {os.tecnico_nome}</span>}</span>
       <DadosDaOs os={os} />
       <AvisoConcluida resultado={resultado} podeEncerrar={podeEncerrar} />
-      <AcoesExecucaoOs os={os} escrever={escrever} ocupado={ocupado} fixa onConcluida={(r) => onConcluida(os, r)} />
+      <AcoesExecucaoOs os={os} escrever={escrever} ocupado={ocupado} fixa onConcluida={(r) => onConcluida(os, r)} onMudou={onMudou} />
       <div className="ed-pe">
         {resultado && <button type="button" className="btn btn-fantasma ed-btn" onClick={() => onDispensar(os.id)}>Tirar da lista</button>}
         <button type="button" className="btn btn-fantasma ed-btn" onClick={() => onDetalhes(os.id)}>Detalhes, comentário e aviso</button>

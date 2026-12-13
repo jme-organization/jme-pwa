@@ -210,6 +210,20 @@ próximo toque usa a versão nova. O texto de concluir e de pendente fica no `lo
 
 **SSE:** evento `update` com `recurso: 'os'` — lista e Minhas OS releem com 30 s de espera, a gaveta com 10 s.
 
+### Atendimento — checklist e fotos da OS (fatia E3)
+
+| Método | Rota | Onde |
+|---|---|---|
+| GET | `/api/atendimento/os/:id` | `checklist: { itens, faltando, limite_fotos }`: campos da folha Concluir (a Minhas OS busca ao abrir a folha) |
+| POST | `/api/atendimento/os/:id/concluir` | + `checklist` (rascunho do aparelho), `recebido_por: { nome, parentesco? }`, `justificativa_sem_foto` (só com o armazenamento fora). 409 `checklist_incompleto` mostra `faltando` e mantém o rascunho; `ignorados` vira aviso |
+| POST | `/api/atendimento/os/:id/fotos` | foto da câmera comprimida no aparelho (JPEG, lado ≤ 1600 px, alvo 1,5 MB): `{ chave, conteudo_base64, item_id?, nome_arquivo? }`. Fila por foto, mesma `chave` em toda tentativa; rede/5xx/`arquivo_incompleto` = "Tentar de novo", 413/415/409 = recusada, 503 `armazenamento_*` = pede justificativa |
+| GET | `/api/atendimento/os/:id/fotos` | bloco "Checklist e fotos" da gaveta (só quando `fotos_total > 0`); URL assinada de 5 min, "Recarregar fotos" quando vence |
+| POST | `/api/atendimento/os/:id/fotos/:foto/remover` | "Tirar foto" do despacho (`os.despachar`), `{ motivo }` |
+| PUT | `/api/atendimento/config/checklists` | aba "Checklists da OS" da config: `{ versao, valores: { <motivo>: itens } }`, só o motivo editado |
+
+`fotos_dispensadas.revisar` = marca "Revisar fotos" na lista e na gaveta. O `POST /os/:id/checklist` não é usado: as
+respostas vão no concluir, para funcionar com sinal ruim.
+
 ## Tipos de Cobrança
 
 | Tipo | Descrição | Timing |

@@ -3937,3 +3937,27 @@ textarea.ia-campo:disabled { cursor: not-allowed; }
 @media (prefers-reduced-motion: reduce) {
   .ia-gaveta { animation: none; }
 }
+
+/* fotos da OS (fatia E3, jme-pwa#17): miniaturas em grade, 2 por linha em 360px.
+   Sem animacao (enviar/tentar de novo e acao de toda hora). Foto na fila tem
+   borda tracejada (ainda nao e do servidor); recusada, borda vermelha + texto. */
+.os-fotos { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; margin: 8px 0 12px; padding: 0; }
+.os-foto {
+  display: flex; flex-direction: column; gap: 6px; min-width: 0;
+  padding: 8px; border-radius: var(--r-md);
+  border: 1px solid var(--border); background: var(--bg-secondary);
+}
+.os-foto--fila { border-style: dashed; border-color: var(--border-forte); }
+.os-foto--recusada { border-style: solid; border-color: var(--red-bd); }
+.os-foto-link { display: block; line-height: 0; border-radius: var(--r-sm); }
+.os-foto-link:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.os-foto-img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--r-sm); background: var(--bg-card); }
+.os-foto-nome { font-size: 15px; font-weight: 700; line-height: 1.4; color: var(--text-primary); overflow-wrap: anywhere; }
+.os-foto-texto { font-size: 13px; font-weight: 600; line-height: 1.4; color: var(--text-secondary); overflow-wrap: anywhere; }
+.os-foto .btn { min-height: 44px; width: 100%; justify-content: center; }
+/* item de foto do checklist: contagem e o botao da camera na mesma linha (quebra no celular) */
+.os-ck-foto { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.os-ck-foto .ed-btn { display: inline-flex; align-items: center; gap: 6px; }
+@media (max-width: 760px) {
+  .os-ck-foto .ed-btn { width: 100%; justify-content: center; }
+}
