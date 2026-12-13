@@ -224,6 +224,21 @@ próximo toque usa a versão nova. O texto de concluir e de pendente fica no `lo
 `fotos_dispensadas.revisar` = marca "Revisar fotos" na lista e na gaveta. O `POST /os/:id/checklist` não é usado: as
 respostas vão no concluir, para funcionar com sinal ruim.
 
+### Atendimento — ligações da OS com cadastro, recolhimento, comodato e rede (fatia E4)
+
+Atrás de `OS_ENABLED`: com a OS desligada no servidor, wizard, recolhimento e ficha ficam exatamente como antes.
+
+| Método | Rota | Onde |
+|---|---|---|
+| POST | `/api/cadastro/clientes` · `/clientes/:id/contratos` | + `instalacao: true \| { prioridade?, descricao?, tecnico_id?, auxiliares?, data?, janela?, hora? }` no passo Conferir do wizard (só com `os.despachar` e OS ligada); resposta traz `instalacao: { ok, os, ocorrencia, sobreposicao }` (ou `{ ok: false, erro }`) |
+| POST | `/api/atendimento/contratos/:id/instalacao` | "Gerar OS de instalação agora" na tela de resultado do wizard caso a OS tenha falhado sem desfazer o cadastro (`chave`) |
+| POST | `/api/atendimento/recolhimentos/:id/os` | "Gerar OS de retirada" na aba Recolhimentos (`os.despachar`, `chave`, equipe/agenda opcionais); 409 `recolhimento_com_os` mostra o link para a OS aberta |
+| POST | `/api/atendimento/os/:id/concluir` | + `comodato: [{ tipo, modelo?, serial?, mac?, observacao? }]` (instalação e troca de equipamento) e `comodato_devolvido: true` (OS gerada de recolhimento). Resposta traz `comodato[]`, `recolhimento` e `ofertas` (`registrar_comodato` vira botão "Registrar agora" → `POST /api/cadastro/contratos/:id/comodato`, além de links para ativar contrato, devolver comodato e editar endereço) |
+| POST | `/api/atendimento/os/:id/fotos/revisao` | "Marcar fotos como revisadas" no bloco Checklist e fotos da gaveta (`os.despachar`, `{ versao, nota? }`) |
+| GET | `/api/rede/servico/:contratoId` | `exige_os: [...]`: na ficha trava as ações exigidas com "abra pela OS"; na gaveta da OS libera e manda `os_id` em `/api/rede/sessao/derrubar`, `/api/rede/servico/mac`, `/api/fttx/operacao` e `/api/fttx/autorizar` (linha do tempo recebe `job_rede`) |
+
+Na abertura da OS de reparo, `os.diagnostico` (retrato da ONU gravado pelo servidor) aparece no bloco "Diagnóstico da ONU na abertura" e no evento `diagnostico` da linha do tempo.
+
 ## Tipos de Cobrança
 
 | Tipo | Descrição | Timing |
