@@ -16,11 +16,11 @@ import { CamposChecklist } from './ChecklistOs';
 import { BotaoFoto, FilaFotos } from './FotosOs';
 import { ErroFolha, baseOs } from './comum';
 import { useFilaFotos } from '../../hooks/useFotosOs';
-import { pendentesPorItem } from '../../utils/fotosOs';
+import { contadoresFotoDaResposta, pendentesPorItem } from '../../utils/fotosOs';
 import { gravarRascunho, lerRascunho, textoErroOs } from '../../utils/os';
 import {
   JUSTIFICATIVA_MAX, JUSTIFICATIVA_MIN, corpoConcluir, errosConcluir, faltandoLocal, gravarRascunhoChecklist, lerRascunhoChecklist,
-  respostasParaEnviar, textoFaltando,
+  respostasParaEnviar, textoFaltando, textoIgnorados,
 } from '../../utils/osChecklist';
 
 const TEXTO_OS_MAX = 2000;
@@ -53,10 +53,16 @@ export function FolhaConcluirOs({ os, checklist: inicial, ocupado, gps, msg, val
   const [servico, setServico] = useState(() => lerRascunho(os.id, 'concluir'));
   const [rascunho, setRascunho] = useState(() => lerRascunhoChecklist(os.id));
   const [faltando, setFaltando] = useState([]); // do 409
+  const [ignorados, setIgnorados] = useState([]); // do 409
   const [semArmazenamento, setSemArmazenamento] = useState(false); // do 409
   const [tentou, setTentou] = useState(false);
   const [erroFoto, setErroFoto] = useState('');
-  const enviada = useCallback((r) => { if (r?.os) onMudou?.(r.os); }, [onMudou]);
+  const [enviandoFila, setEnviandoFila] = useState(false);
+  const [confirmarPerda, setConfirmarPerda] = useState(false);
+  const enviada = useCallback((r) => {
+    const parcial = contadoresFotoDaResposta(r, os.id);
+    if (parcial) onMudou?.(parcial);
+  }, [onMudou, os.id]);
   const fila = useFilaFotos(os.id, { onEnviada: enviada });
 
   const comJustificativa = semArmazenamento || fila.itens.some((x) => x.armazenamento);
@@ -66,27 +72,49 @@ export function FolhaConcluirOs({ os, checklist: inicial, ocupado, gps, msg, val
 
   const naFila = pendentesPorItem(fila.itens);
   const pendentes = fila.itens.filter((x) => x.estado !== 'recusada').length;
+  const travado = ocupado || enviandoFila;
+  const pedindoConfirmacao = confirmarPerda && pendentes > 0;
   const { erros: errosCk } = respostasParaEnviar(itens, rascunho.respostas);
   const erros = errosConcluir(rascunho, { comJustificativa });
   // Marca no campo: o que o servidor disse que falta, mais valor que nao e numero.
   const marcados = {};
   if (tentou) for (const [id, frase] of Object.entries(errosCk)) marcados[id] = frase;
 
-  const confirmar = async () => {
+  const confirmar = async (forcar = false) => {
     setTentou(true);
     if (Object.keys(errosCk).length || Object.keys(erros).length) return;
+    if (!forcar && fila.pendentesAgora() > 0) {
+      setEnviandoFila(true);
+      try {
+        await fila.tentarTodas();
+      } finally {
+        setEnviandoFila(false);
+      }
+      if (fila.pendentesAgora() > 0) {
+        setConfirmarPerda(true);
+        return;
+      }
+    }
+    setConfirmarPerda(false);
     const corpo = corpoConcluir({ servico, rascunho, itens, comJustificativa });
     const r = await onConfirmar(corpo);
-    if (r && !r.ok && r.erro?.corpo?.codigo === 'checklist_incompleto') {
-      const lista = Array.isArray(r.erro.corpo.faltando) ? r.erro.corpo.faltando : [];
-      setFaltando(lista);
-      if (r.erro.corpo.armazenamento_disponivel === false) setSemArmazenamento(true);
+    if (r && !r.ok) {
+      if (r.erro?.corpo?.codigo === 'checklist_incompleto') {
+        const lista = Array.isArray(r.erro.corpo.faltando) ? r.erro.corpo.faltando : [];
+        setFaltando(lista);
+        if (r.erro.corpo.armazenamento_disponivel === false) setSemArmazenamento(true);
+      }
+      if (r.erro?.status === 409 && Array.isArray(r.erro?.corpo?.ignorados)) {
+        setIgnorados(r.erro.corpo.ignorados);
+      }
     } else if (r?.ok) {
       setFaltando([]);
+      setIgnorados([]);
     }
   };
   const foto = async (arquivo, itemId) => {
     setErroFoto('');
+    setConfirmarPerda(false);
     const e = await fila.adicionar(arquivo, itemId);
     if (e) setErroFoto(e);
   };
@@ -98,9 +126,10 @@ export function FolhaConcluirOs({ os, checklist: inicial, ocupado, gps, msg, val
   });
   for (const f of faltaAinda) marcados[f.id] = marcados[f.id] || 'Falta preencher.';
   const faltaTexto = textoFaltando(faltaAinda);
+  const ignoradosTexto = textoIgnorados(ignorados);
 
   return (
-    <Folha titulo={`Concluir ${os.numero || 'OS'}`} ocupado={ocupado} onFechar={onFechar} id="os-concluir" fixa={fixa}
+    <Folha titulo={`Concluir ${os.numero || 'OS'}`} ocupado={travado} onFechar={onFechar} id="os-concluir" fixa={fixa}
       frase="Checklist, fotos e o que foi feito. Fica tudo guardado neste aparelho até gravar. A localização é pedida agora, uma vez; se negar, conclui sem ela.">
       <div>
         {ck.carregando && <Spinner />}
@@ -154,9 +183,18 @@ export function FolhaConcluirOs({ os, checklist: inicial, ocupado, gps, msg, val
           </div>
         )}
 
-        {pendentes > 0 && (
+        {pendentes > 0 && !pedindoConfirmacao && (
           <div className="aviso aviso-alerta" role="status">
             <span className="aviso-corpo">{pendentes === 1 ? '1 foto ainda não chegou' : `${pendentes} fotos ainda não chegaram`} ao servidor. Foto obrigatória na fila ainda conta como faltando.</span>
+          </div>
+        )}
+        {pedindoConfirmacao && (
+          <div className="aviso aviso-alerta" role="alert">
+            <span className="aviso-corpo">
+              {pendentes === 1
+                ? '1 foto não chegou e será perdida — concluir mesmo assim?'
+                : `${pendentes} fotos não chegaram e serão perdidas — concluir mesmo assim?`}
+            </span>
           </div>
         )}
         {faltaTexto && (
@@ -164,13 +202,24 @@ export function FolhaConcluirOs({ os, checklist: inicial, ocupado, gps, msg, val
             <span className="aviso-corpo">{faltaTexto}</span>
           </div>
         )}
+        {ignoradosTexto && (
+          <div className="aviso aviso-alerta" role="status">
+            <span className="aviso-corpo">{ignoradosTexto}</span>
+          </div>
+        )}
       </div>
       <ErroFolha texto={msg?.texto} tom={msg?.tom} />
       <div className="acao-folha-pe">
-        <button type="button" className="btn btn-fantasma ed-btn" onClick={onFechar} disabled={ocupado}>Voltar</button>
-        <button type="button" className="btn btn-primario ed-btn" disabled={ocupado || !valeAinda} onClick={confirmar}>
-          {gps ? 'Pegando localização…' : ocupado ? 'Gravando…' : 'Concluir OS'}
-        </button>
+        <button type="button" className="btn btn-fantasma ed-btn" onClick={onFechar} disabled={travado}>Voltar</button>
+        {pedindoConfirmacao ? (
+          <button type="button" className="acao-btn acao-btn--definitivo" disabled={travado || !valeAinda} onClick={() => confirmar(true)}>
+            {gps ? 'Pegando localização…' : ocupado ? 'Gravando…' : 'Concluir mesmo assim'}
+          </button>
+        ) : (
+          <button type="button" className="btn btn-primario ed-btn" disabled={travado || !valeAinda} onClick={() => confirmar(false)}>
+            {enviandoFila ? 'Enviando fotos…' : gps ? 'Pegando localização…' : ocupado ? 'Gravando…' : 'Concluir OS'}
+          </button>
+        )}
       </div>
     </Folha>
   );

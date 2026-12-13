@@ -19,7 +19,7 @@ import { Segmentado } from '../novoCliente/Campos';
 import { ErroFolha, TIMEOUT_OS_MS, baseOs, useFolha } from './comum';
 import { FolhaConcluirOs } from './FolhaConcluirOs';
 import { limparFilaFotosOs } from '../../hooks/useFotosOs';
-import { apagarRascunhoChecklist } from '../../utils/osChecklist';
+import { apagarRascunhoChecklist, textoIgnorados } from '../../utils/osChecklist';
 import {
   MOTIVOS_PENDENCIA, acaoValeAinda, acoesExecucao, apagarRascunho, gravarRascunho, lerRascunho, pedeGps, pedirLocalizacao,
 } from '../../utils/os';
@@ -92,8 +92,8 @@ export function AcoesExecucaoOs({ os, escrever, ocupado, fixa = false, checklist
     fl.depois(r);
     if (r.ok && acao === 'concluir') {
       onConcluida?.(r.r);
-      const ign = Array.isArray(r.r?.ignorados) ? r.r.ignorados.length : 0;
-      if (ign) avisar(`${ign === 1 ? '1 resposta do checklist foi ignorada' : `${ign} respostas do checklist foram ignoradas`}: o item mudou no cadastro.`);
+      const avisoIgn = textoIgnorados(r.r?.ignorados);
+      if (avisoIgn) avisar(avisoIgn);
     }
     return r;
   };

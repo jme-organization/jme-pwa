@@ -14,6 +14,7 @@ import { Folha } from '../cadastro/Folha';
 import { Spinner } from '../Spinner';
 import { ErroFolha, TIMEOUT_OS_MS, baseOs } from './comum';
 import { useFilaFotos, useFotosOs } from '../../hooks/useFotosOs';
+import { contadoresFotoDaResposta } from '../../utils/fotosOs';
 import { textoTamanho } from '../../utils/cadastroA5';
 import { fmtQuando } from '../../utils/atendimento';
 import { textoErroOs } from '../../utils/os';
@@ -119,7 +120,11 @@ export function FotosOs({ os, itens = [], podeEnviar, podeRemover, onMudou }) {
   const temFotos = Number(os.fotos_total ?? 0) > 0;
   const lista = useFotosOs(os.id, temFotos);
   const { reler } = lista;
-  const enviada = useCallback((r) => { if (r?.os) onMudou?.(r.os); reler(); }, [onMudou, reler]);
+  const enviada = useCallback((r) => {
+    const parcial = contadoresFotoDaResposta(r, os.id);
+    if (parcial) onMudou?.(parcial);
+    reler();
+  }, [onMudou, os.id, reler]);
   const fila = useFilaFotos(os.id, { onEnviada: enviada });
   const [erroFoto, setErroFoto] = useState('');
   const [remover, setRemover] = useState(null);

@@ -140,6 +140,21 @@ describe('Cenário: Concluir com item faltando', () => {
     await waitFor(() => expect(localStorage.getItem('jme_os_checklist:s1')).toBeNull());
   });
 
+  it('409 com ignorados mostra o aviso dentro da folha aberta', async () => {
+    servir();
+    postMock.mockRejectedValueOnce(erroHttp(409, {
+      codigo: 'checklist_incompleto',
+      faltando: [{ id: 'rx_dbm', nome: 'Rx (dBm)', tipo: 'numero' }],
+      armazenamento_disponivel: true,
+      ignorados: ['antigo_1', 'antigo_2'],
+    }));
+    desenhar('/painel/minhas-os');
+    const folha = await abrirConcluir();
+    fireEvent.click(within(folha).getByRole('button', { name: 'Concluir OS' }));
+    expect(await within(folha).findByText('Falta: Rx (dBm).')).toBeTruthy();
+    expect(within(folha).getByText('2 respostas do checklist foram ignoradas: o item mudou no cadastro.')).toBeTruthy();
+  });
+
   it('numero que nao e numero nao sai do aparelho', async () => {
     servir();
     desenhar('/painel/minhas-os');
@@ -186,6 +201,47 @@ describe('Cenário: Foto pela câmera', () => {
     const lista = await within(gaveta).findByRole('list', { name: 'Fotos da OS (1 de 10)' });
     expect(within(lista).getByRole('img').getAttribute('src')).toBe('https://exemplo.invalid/f1.jpg');
   });
+  it('resposta atrasada do envio de foto aplica so os contadores, nunca o status nem a versao da OS', async () => {
+    servir({
+      '/api/atendimento/os/s1/fotos': () => Promise.resolve({
+        ok: true, fotos: [{ id: 'f1', item_id: 'foto_potencia', url: 'https://exemplo.invalid/f1.jpg' }], limite: 10, armazenamento_disponivel: true,
+      }),
+    });
+    postMock.mockImplementation((url) => {
+      if (url.endsWith('/fotos')) {
+        // Resposta traz status/versao velhos junto com os contadores novos.
+        return Promise.resolve({
+          ok: true,
+          foto: { id: 'f1' },
+          os: umaOs('s1', { status: 'agendada', versao: 1, fotos_total: 1, fotos_por_item: { foto_potencia: 1 }, fotos_enviadas: 1 }),
+        });
+      }
+      if (url.endsWith('/concluir')) {
+        return Promise.resolve({ ok: true, os: umaOs('s1', { status: 'concluida', em_aberto: false, versao: 5 }), ocorrencia: { id: 'o1', os_em_aberto: 0, sugerir_encerrar: true }, ignorados: [] });
+      }
+      return Promise.reject(erroHttp(500));
+    });
+
+    // Na folha Concluir: status nao volta para 'agendada' e o concluir continua habilitado com versao 4.
+    desenhar('/painel/minhas-os');
+    const folha = await abrirConcluir();
+    tirarFoto(folha, 'Foto: Foto da potência', fotoDe8Mb());
+    expect(await within(folha).findByText('1 foto enviada')).toBeTruthy();
+    expect(within(folha).getByRole('button', { name: 'Concluir OS' }).disabled).toBe(false);
+    fireEvent.click(within(folha).getByRole('button', { name: 'Concluir OS' }));
+    await waitFor(() => expect(postsPara('/concluir')).toHaveLength(1));
+    expect(postsPara('/concluir')[0][1].versao).toBe(4);
+
+    // Na gaveta (FotosOs): status da OS permanece 'Em execução' (nunca vira 'Agendada').
+    cleanup();
+    esquecerFilaFotos();
+    desenhar('/painel/minhas-os?os=s1');
+    const gaveta = await screen.findByRole('dialog', { name: 'Ordem de serviço OS-2026-000001' });
+    tirarFoto(gaveta, 'Foto avulsa', fotoDe8Mb());
+    await within(gaveta).findByRole('list', { name: 'Fotos da OS (1 de 10)' });
+    expect(within(gaveta).getByText('Em execução')).toBeTruthy();
+    expect(within(gaveta).queryByText('Agendada')).toBeNull();
+  });
 });
 
 describe('Cenário: Sem sinal', () => {
@@ -212,17 +268,45 @@ describe('Cenário: Sem sinal', () => {
     expect(await within(folha).findByText('1 foto enviada')).toBeTruthy();
   });
 
-  it('armazenamento fora (503): aparece a justificativa, e ela vai no concluir', async () => {
+  it('ao concluir com fotos na fila, tenta reenviar antes; se chegar, conclui direto sem perguntar', async () => {
     servir();
-    postMock.mockRejectedValueOnce(erroHttp(503, { codigo: 'armazenamento_indisponivel' }));
+    postMock.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    desenhar('/painel/minhas-os');
+    const folha = await abrirConcluir();
+    tirarFoto(folha, 'Foto: Foto da potência', fotoDe8Mb());
+    await within(folha).findByRole('list', { name: 'Fotos ainda no aparelho' });
+
+    // No toque de Concluir, reenvia a fila; como agora chega, conclui direto.
+    postMock
+      .mockResolvedValueOnce({ ok: true, foto: { id: 'f1' }, os: umaOs('s1', { fotos_total: 1, fotos_por_item: { foto_potencia: 1 } }) })
+      .mockResolvedValueOnce({ ok: true, os: umaOs('s1', { status: 'concluida', em_aberto: false, versao: 5 }), ocorrencia: { id: 'o1', os_em_aberto: 0, sugerir_encerrar: true }, ignorados: [] });
+    fireEvent.click(within(folha).getByRole('button', { name: 'Concluir OS' }));
+    await waitFor(() => expect(postsPara('/concluir')).toHaveLength(1));
+    expect(postsPara('/fotos')).toHaveLength(2);
+    expect(within(folha).queryByText(/serão perdidas/)).toBeNull();
+  });
+
+  it('armazenamento fora (503): tenta reenviar ao concluir, pede confirmacao de perda, manda justificativa e limpa a fila', async () => {
+    servir();
+    postMock
+      .mockRejectedValueOnce(erroHttp(503, { codigo: 'armazenamento_indisponivel' }))
+      .mockRejectedValueOnce(erroHttp(503, { codigo: 'armazenamento_indisponivel' }))
+      .mockResolvedValueOnce({ ok: true, os: umaOs('s1', { status: 'concluida', em_aberto: false, versao: 5 }), ocorrencia: { id: 'o1', os_em_aberto: 1, sugerir_encerrar: false }, ignorados: [] });
     desenhar('/painel/minhas-os');
     const folha = await abrirConcluir();
     expect(within(folha).queryByLabelText('Por que ficou sem foto')).toBeNull();
     tirarFoto(folha, 'Foto: Foto da potência', fotoDe8Mb());
     const campo = await within(folha).findByLabelText('Por que ficou sem foto');
     fireEvent.change(campo, { target: { value: 'Armazenamento fora do ar na visita' } });
-    postMock.mockResolvedValueOnce({ ok: true, os: umaOs('s1', { status: 'concluida', em_aberto: false, versao: 5 }), ocorrencia: { id: 'o1', os_em_aberto: 1, sugerir_encerrar: false }, ignorados: [] });
+
+    // 1o toque tenta reenviar a fila; como ainda sobrou 1 foto, pede confirmacao antes de concluir.
     fireEvent.click(within(folha).getByRole('button', { name: 'Concluir OS' }));
+    expect(await within(folha).findByText('1 foto não chegou e será perdida — concluir mesmo assim?')).toBeTruthy();
+    expect(postsPara('/fotos')).toHaveLength(2);
+    expect(postsPara('/concluir')).toHaveLength(0);
+
+    // 2o toque confirma a perda, conclui com justificativa e limpa a fila da OS.
+    fireEvent.click(within(folha).getByRole('button', { name: 'Concluir mesmo assim' }));
     await waitFor(() => expect(postsPara('/concluir')).toHaveLength(1));
     expect(postsPara('/concluir')[0][1].justificativa_sem_foto).toBe('Armazenamento fora do ar na visita');
     await waitFor(() => expect(localStorage.getItem('jme_os_fotos_fila')).toBeNull());

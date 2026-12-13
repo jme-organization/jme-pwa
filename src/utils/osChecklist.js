@@ -128,6 +128,13 @@ export function textoFaltando(faltando) {
   return nomes.length ? `Falta: ${nomes.join(', ')}.` : '';
 }
 
+/** "1 resposta do checklist foi ignorada: o item mudou no cadastro." */
+export function textoIgnorados(ignorados) {
+  const n = Array.isArray(ignorados) ? ignorados.length : 0;
+  if (!n) return '';
+  return `${n === 1 ? '1 resposta do checklist foi ignorada' : `${n} respostas do checklist foram ignoradas`}: o item mudou no cadastro.`;
+}
+
 /** Erros do concluir antes de mandar: { campo: frase }. */
 export function errosConcluir(rascunho, { comJustificativa = false } = {}) {
   const e = {};

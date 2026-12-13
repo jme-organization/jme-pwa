@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
-  ALVO_BYTES_FOTO, ErroFoto, classificarFalhaFoto, comprimirFoto, corpoFoto, criarFilaFotos, dimensoesAlvo, dimensoesDoCabecalho, pendentesPorItem,
+  ALVO_BYTES_FOTO, ErroFoto, classificarFalhaFoto, comprimirFoto, contadoresFotoDaResposta, corpoFoto, criarFilaFotos, dimensoesAlvo, dimensoesDoCabecalho, pendentesPorItem,
 } from './fotosOs';
 
 const MB = 1024 * 1024;
@@ -270,5 +270,14 @@ describe('fila de fotos', () => {
   it('pendentesPorItem conta o que ainda nao chegou (recusada nao conta)', () => {
     expect(pendentesPorItem([{ itemId: 'a', estado: 'esperando' }, { itemId: 'a', estado: 'enviando' }, { itemId: null, estado: 'esperando' }, { itemId: 'b', estado: 'recusada' }]))
       .toEqual({ a: 2, '': 1 });
+  });
+
+  it('contadoresFotoDaResposta pega so os contadores, nunca status nem versao', () => {
+    expect(contadoresFotoDaResposta({
+      ok: true,
+      foto: { id: 'f1' },
+      os: { id: 's1', status: 'agendada', versao: 1, cliente_nome: 'Velho', fotos_total: 2, fotos_por_item: { a: 1 }, fotos_enviadas: 2 },
+    }, 's1')).toEqual({ id: 's1', fotos_total: 2, fotos_por_item: { a: 1 }, fotos_enviadas: 2 });
+    expect(contadoresFotoDaResposta({ ok: true, os: { id: 's1', status: 'agendada' } }, 's1')).toBeNull();
   });
 });

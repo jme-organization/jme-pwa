@@ -348,6 +348,28 @@ export function criarFilaFotos({ enviar, armazem = globalThis.localStorage, gera
   };
 }
 
+const CONTADORES_FOTO = ['fotos_total', 'fotos_por_item', 'fotos_enviadas'];
+
+/**
+ * Da resposta do envio de foto, extrai SO o id e os contadores de foto
+ * (`fotos_total`, `fotos_por_item`, `fotos_enviadas`), nunca `status` nem a OS inteira.
+ */
+export function contadoresFotoDaResposta(resposta, osId) {
+  const origem = resposta?.os && typeof resposta.os === 'object' ? resposta.os : resposta;
+  if (!origem || typeof origem !== 'object') return null;
+  const id = osId || origem.id;
+  if (!id) return null;
+  const parcial = { id: String(id) };
+  let tem = false;
+  for (const k of CONTADORES_FOTO) {
+    if (origem[k] !== undefined) {
+      parcial[k] = origem[k];
+      tem = true;
+    }
+  }
+  return tem ? parcial : null;
+}
+
 /** Quantas fotos de cada item ainda estao na fila (nao contam para o servidor). */
 export function pendentesPorItem(filaDoOs) {
   const saida = {};
