@@ -52,21 +52,22 @@ const TEXTOS = {
 };
 
 /** Monta a chamada de cada tipo: { url, corpo, base }. */
-export function pedidoDaAcao(tipo, { previa, motivo, confirmacao, mac, chave }) {
+export function pedidoDaAcao(tipo, { previa, motivo, confirmacao, mac, chave, osId = null }) {
   const contratoId = previa?.contrato?.id;
   const login = previa?.login;
   const onu = previa?.onu || {};
   const m = String(motivo || '').trim();
+  const extraOs = osId ? { os_id: String(osId) } : {};
   if (tipo === 'derrubar') {
-    return { url: '/api/rede/sessao/derrubar', base: BASE_JOB_REDE, corpo: { contratoId, login, motivo: m || null, chave } };
+    return { url: '/api/rede/sessao/derrubar', base: BASE_JOB_REDE, corpo: { contratoId, login, motivo: m || null, chave, ...extraOs } };
   }
   if (tipo === 'reset' || tipo === 'desautorizar') {
-    const corpo = { comando: tipo === 'reset' ? 'resetar' : 'desautorizar', onuId: onu.onuId, phyAddr: onu.serial, motivo: m, chave };
+    const corpo = { comando: tipo === 'reset' ? 'resetar' : 'desautorizar', onuId: onu.onuId, phyAddr: onu.serial, motivo: m, chave, ...extraOs };
     if (tipo === 'desautorizar') corpo.confirmacao = String(confirmacao || '').trim().toUpperCase();
     return { url: '/api/fttx/operacao', base: BASE_JOB_FTTX, corpo };
   }
   if (tipo === 'mac') {
-    const corpo = { contratoId, login, confirmacao: String(confirmacao || '').trim().toUpperCase(), motivo: m, derrubarDepois: mac?.derrubarDepois !== false, chave };
+    const corpo = { contratoId, login, confirmacao: String(confirmacao || '').trim().toUpperCase(), motivo: m, derrubarDepois: mac?.derrubarDepois !== false, chave, ...extraOs };
     if (mac?.limpar) corpo.limpar = true;
     else corpo.mac = normalizarMac(mac?.novo);
     return { url: '/api/rede/servico/mac', base: BASE_JOB_REDE, corpo };
@@ -130,7 +131,7 @@ function CamposMac({ previa, mac, setMac }) {
  * onEnviado({ tipo, job, base, antes }).
  * fixa: aberta fora da gaveta da ficha (o veu cobre a tela inteira).
  */
-export function FolhaAcao({ tipo, previa, pedir = false, preset = null, onFechar, onEnviado, fixa = false }) {
+export function FolhaAcao({ tipo, previa, pedir = false, preset = null, osId = null, onFechar, onEnviado, fixa = false }) {
   const textos = TEXTOS[tipo];
   const guarda = useRef(null);
   if (guarda.current === null) guarda.current = criarGuardaChave();
@@ -186,7 +187,7 @@ export function FolhaAcao({ tipo, previa, pedir = false, preset = null, onFechar
   const confirmar = (e) => {
     e.preventDefault();
     if (!pronto) return;
-    const p = pedidoDaAcao(tipo, { previa, motivo, confirmacao, mac });
+    const p = pedidoDaAcao(tipo, { previa, motivo, confirmacao, mac, osId });
     if (p) {
       delete p.corpo.chave;
       enviarPedido(p.url, p.corpo, p.base);
@@ -196,7 +197,7 @@ export function FolhaAcao({ tipo, previa, pedir = false, preset = null, onFechar
   const autorizar = async (dados) => {
     if (!motivoValido(dados?.motivo)) { setErro('Escreva o motivo (3 a 200 letras).'); return { ok: false }; }
     const { chave: _ignorada, ...semChave } = dados || {};
-    return enviarPedido('/api/fttx/autorizar', semChave, BASE_JOB_FTTX);
+    return enviarPedido('/api/fttx/autorizar', { ...semChave, ...(osId ? { os_id: String(osId) } : {}) }, BASE_JOB_FTTX);
   };
 
   const tecla = (e) => {

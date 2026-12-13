@@ -9,8 +9,9 @@
 // front sobe antes do backend da fase D, entao isso e o caso normal por um tempo.
 // Vocabulario: .specs/DESIGN.md, "Acoes do tecnico na ficha".
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Link, useInRouterContext } from 'react-router-dom';
 import {
-  FiCheckCircle, FiCpu, FiRefreshCw, FiRotateCcw, FiRotateCw, FiSlash, FiZapOff,
+  FiArrowRight, FiCheckCircle, FiCpu, FiRefreshCw, FiRotateCcw, FiRotateCw, FiSlash, FiZapOff,
 } from 'react-icons/fi';
 import { api } from '../../api/client';
 import { Spinner } from '../Spinner';
@@ -35,9 +36,11 @@ const NOME_JOB = {
 const TOM_TOAST = { ok: 'ok', erro: 'erro', alerta: 'info' };
 
 /** Previa: { estado: carregando|ok|erro|sumiu, previa, erro, lidoEm, atualizando }. */
-function usePrevia(contratoId, login) {
+function usePrevia(contratoId, login, onNaoEncontrado) {
   const [leitura, setLeitura] = useState({ estado: 'carregando', previa: null, erro: '', lidoEm: null, atualizando: false });
   const [rodada, setRodada] = useState(0);
+  const aoNaoEncontrado = useRef(onNaoEncontrado);
+  aoNaoEncontrado.current = onNaoEncontrado;
 
   useEffect(() => {
     if (!contratoId) return undefined;
@@ -54,6 +57,7 @@ function usePrevia(contratoId, login) {
         // 404 = backend antigo ou contrato fora da copia; 403 = sem `rede.ver`.
         if (e?.status === 404 || e?.status === 403) {
           setLeitura({ estado: 'sumiu', previa: null, erro: '', lidoEm: null, atualizando: false });
+          if (e?.status === 404) aoNaoEncontrado.current?.();
         } else {
           setLeitura((l) => ({ ...l, estado: l.previa ? 'ok' : 'erro', erro: textoDoErro(e), atualizando: false }));
         }
@@ -126,14 +130,17 @@ function BotaoAcao({ botao, ocupado, onAbrir }) {
   );
 }
 
-export function ConexaoAgora({ contratoId }) {
+export function ConexaoAgora({ contratoId, osId = null, onAcaoEnviada = null, onNaoEncontrado = null }) {
+  const inRouter = useInRouterContext();
   const [login, setLogin] = useState(null);
-  const { estado, previa, erro, lidoEm, atualizando, atualizar, lendo } = usePrevia(contratoId, login);
+  const { estado, previa, erro, lidoEm, atualizando, atualizar, lendo } = usePrevia(contratoId, login, onNaoEncontrado);
   const [folha, setFolha] = useState(null); // { tipo, pedir, preset }
   const [acomp, setAcomp] = useState(null); // { tipo, job, base, antes, final }
   const [restaurar, setRestaurar] = useState(null); // { mac }
   // O job acompanhado agora (o callback do fim le daqui, sem efeito dentro de setState).
   const acompAtual = useRef(null);
+  const aoAcao = useRef(onAcaoEnviada);
+  aoAcao.current = onAcaoEnviada;
 
   const aoTerminar = useCallback((job) => {
     const a = acompAtual.current;
@@ -149,6 +156,7 @@ export function ConexaoAgora({ contratoId }) {
 
   const aoEnviado = useCallback(({ tipo, job, base, antes }) => {
     setFolha(null);
+    aoAcao.current?.({ tipo, job });
     if (job?.id) {
       const novo = { tipo, job, base, antes, final: false };
       acompAtual.current = novo;
@@ -180,7 +188,8 @@ export function ConexaoAgora({ contratoId }) {
 
   const { sessao, servico, onu } = previa;
   const logins = Array.isArray(previa.logins) ? previa.logins : [];
-  const { botoes, avisos } = planoDeBotoes(previa.acoes);
+  const { botoes, avisos } = planoDeBotoes(previa.acoes, { exigeOs: previa.exige_os, osId });
+  const algumExigeOs = !osId && botoes.some((b) => b.exigeOs);
   const emAndamento = Boolean(acomp && !acomp.final);
   const botaoMac = botoes.find((b) => b.id === 'mac' && !b.desabilitado);
   const lido = horaDaFoto(lidoEm);
@@ -246,6 +255,11 @@ export function ConexaoAgora({ contratoId }) {
         </div>
       )}
       {avisos.map((a) => <p key={a} className="cli-nota">{a}</p>)}
+      {algumExigeOs && inRouter && (
+        <p className="mt-1">
+          <Link className="cad-link" to="/painel/os">Abrir ordens de serviço <FiArrowRight aria-hidden="true" /></Link>
+        </p>
+      )}
 
       {restaurar && botaoMac && !emAndamento && !travado && (
         <button
@@ -268,6 +282,7 @@ export function ConexaoAgora({ contratoId }) {
           previa={previa}
           pedir={folha.pedir}
           preset={folha.preset}
+          osId={osId}
           onFechar={() => setFolha(null)}
           onEnviado={aoEnviado}
         />
