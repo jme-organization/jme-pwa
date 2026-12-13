@@ -5,7 +5,7 @@ import {
   gravarRascunho, hojeBrt, lerFiltrosOs, lerRascunho, linhasSobreposicao, linkMapa, linkTelefone, modeloInicial,
   montarAgenda, ordenarMinhas, pedeGps, pedeRelerOs, pedirLocalizacao, rotuloAgenda, somarDias, tecnicosConhecidos,
   textoConflitoOs, textoErroOs, urlListaOs, urlSondaOs, TRANSICOES_OS, STATUS_OS,
-  conflitoJaFeito, esquecerPedidoGps, juntarConcluidas,
+  conflitoJaFeito, esquecerPedidoGps, juntarConcluidas, precisaRevisar, recebidoEmTexto, textoDispensa,
 } from './os';
 import { descreverEvento } from './atendimento';
 
@@ -304,5 +304,27 @@ describe('ajustes da revisao', () => {
     expect(descreverEvento({ tipo: 'os', os_evento: 'gerada', texto: 'OS-2026-000001 gerada (reparo)' })).toEqual({ titulo: 'Gerou uma OS', texto: 'OS-2026-000001 gerada (reparo)', nota: false });
     expect(descreverEvento({ tipo: 'os', os_evento: 'concluida' }).titulo).toBe('OS concluída');
     expect(descreverEvento({ tipo: 'os', os_evento: 'outra' }).titulo).toBe('OS: outra');
+  });
+});
+
+describe('fatia E3: checklist, fotos e revisao', () => {
+  it('linha do tempo descreve checklist, foto, foto removida e o concluir com recebido e dispensa', () => {
+    expect(descreverEventoOs({ tipo: 'checklist' }).titulo).toBe('Preencheu o checklist');
+    expect(descreverEventoOs({ tipo: 'foto', texto: 'Fachada' })).toMatchObject({ titulo: 'Enviou uma foto', texto: 'Fachada' });
+    expect(descreverEventoOs({ tipo: 'foto_removida', texto: 'outra casa' }).texto).toBe('Motivo: outra casa');
+    expect(descreverEventoOs({ tipo: 'concluida', texto: 'ok', recebido_por: { nome: 'Maria', parentesco: 'mãe' }, fotos_dispensadas: ['a', 'b'] }).texto)
+      .toBe('Serviço: ok · Recebido por: Maria (mãe) · Sem 2 fotos obrigatórias (armazenamento fora do ar)');
+    expect(descreverEventoOs({ tipo: 'concluida' }).texto).toBeNull();
+  });
+
+  it('marca de revisao e o texto da dispensa', () => {
+    expect(precisaRevisar({ fotos_dispensadas: { revisar: true } })).toBe(true);
+    expect(precisaRevisar({})).toBe(false);
+    expect(recebidoEmTexto('Ana')).toBe('Ana');
+    expect(recebidoEmTexto({ nome: 'Ana' })).toBe('Ana');
+    expect(recebidoEmTexto(null)).toBeNull();
+    expect(textoDispensa({ itens: ['a'], causa: 'nao_configurado', motivo: 'sem bucket' }))
+      .toBe('Concluída sem 1 foto obrigatória (armazenamento de fotos não configurado). Justificativa do técnico: sem bucket');
+    expect(textoErroOs(erroHttp(409, { codigo: 'checklist_incompleto' }))).toMatch(/continua aqui/);
   });
 });

@@ -5,6 +5,16 @@ Todas as mudanças relevantes deste projeto. Formato baseado em
 
 ## [Não lançado]
 
+## [1.26.0] - 2026-12-13
+
+### Adicionado
+
+- **Checklist e fotos da OS (fatia E3)**: checklist do motivo no concluir com rascunho no aparelho, foto pela câmera comprimida no aparelho com fila e "tentar de novo", serviço prestado e recebido por, remover foto e marca de revisão no despacho, editor de checklists na config do atendimento (#17)
+
+### Alterado
+
+- Deploy pela integração Git da Vercel (push na main publica), sem token que expira (#18)
+
 ## [1.25.0] - 2026-12-10
 
 ### Adicionado
