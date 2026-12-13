@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
-  ALVO_BYTES_FOTO, ErroFoto, classificarFalhaFoto, comprimirFoto, corpoFoto, criarFilaFotos, dimensoesAlvo, pendentesPorItem,
+  ALVO_BYTES_FOTO, ErroFoto, classificarFalhaFoto, comprimirFoto, corpoFoto, criarFilaFotos, dimensoesAlvo, dimensoesDoCabecalho, pendentesPorItem,
 } from './fotosOs';
 
 const MB = 1024 * 1024;
@@ -11,6 +11,31 @@ function canvasDeMentira() {
   const ctx = { fillRect: vi.fn(), drawImage: vi.fn(), fillStyle: '' };
   return { width: 0, height: 0, getContext: () => ctx, ctx };
 }
+
+const jpegComTamanho = (largura, altura) => new Uint8Array([
+  0xff, 0xd8, // SOI
+  0xff, 0xe0, 0x00, 0x04, 0x00, 0x00, // APP0 pequeno
+  0xff, 0xc0, 0x00, 0x0b, 0x08, // SOF0
+  (altura >> 8) & 0xff, altura & 0xff,
+  (largura >> 8) & 0xff, largura & 0xff,
+  0x01, 0x01, 0x11, 0x00,
+  0xff, 0xd9, 0x00, // padding p/ >= 24 bytes
+]);
+
+const pngComTamanho = (largura, altura) => new Uint8Array([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+  0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+  (largura >>> 24) & 0xff, (largura >>> 16) & 0xff, (largura >>> 8) & 0xff, largura & 0xff,
+  (altura >>> 24) & 0xff, (altura >>> 16) & 0xff, (altura >>> 8) & 0xff, altura & 0xff,
+]);
+
+describe('dimensoesDoCabecalho', () => {
+  it('le largura e altura de JPEG e PNG sem decodificar pixels', () => {
+    expect(dimensoesDoCabecalho(jpegComTamanho(4000, 3000))).toEqual({ largura: 4000, altura: 3000 });
+    expect(dimensoesDoCabecalho(pngComTamanho(3000, 4000))).toEqual({ largura: 3000, altura: 4000 });
+    expect(dimensoesDoCabecalho(new Uint8Array([1, 2, 3]))).toBeNull();
+  });
+});
 
 describe('dimensoesAlvo', () => {
   it('lado maior em ate 1600, sem aumentar e sem distorcer', () => {
@@ -50,6 +75,59 @@ describe('comprimirFoto', () => {
     await expect(comprimirFoto({ type: 'image/jpeg', size: 10 }, {
       carregar: async () => ({ width: 10, height: 10 }), criarCanvas: canvasDeMentira, paraBlob: async () => ({ size: 100 }), lerBytes: async () => new Uint8Array([1, 2, 3]),
     })).rejects.toThrow(/preparar/);
+  });
+
+  it('decodifica foto grande ja reduzida com createImageBitmap e avisa "tire em resolução menor" se falhar', async () => {
+    const bitmapOriginal = globalThis.createImageBitmap;
+    const imgOriginal = globalThis.Image;
+    const revokeOriginal = URL.revokeObjectURL;
+    const createOriginal = URL.createObjectURL;
+    const createBitmapMock = vi.fn().mockResolvedValue({ width: 1600, height: 1200, close: vi.fn() });
+    globalThis.createImageBitmap = createBitmapMock;
+    try {
+      const arquivoGrande = new Blob([jpegComTamanho(8000, 6000)], { type: 'image/jpeg' });
+      const canvas = canvasDeMentira();
+      await comprimirFoto(arquivoGrande, {
+        criarCanvas: () => canvas,
+        paraBlob: async () => ({ size: 500 * 1024 }),
+        lerBytes: async () => jpeg(500),
+      });
+      expect(createBitmapMock).toHaveBeenCalledWith(arquivoGrande, {
+        imageOrientation: 'from-image', resizeWidth: 1600, resizeQuality: 'high',
+      });
+
+      // Foto em pe usa resizeHeight; foto pequena nao amplia
+      createBitmapMock.mockClear();
+      const arquivoEmPe = new Blob([pngComTamanho(3000, 4000)], { type: 'image/png' });
+      await comprimirFoto(arquivoEmPe, {
+        criarCanvas: canvasDeMentira, paraBlob: async () => ({ size: 100 }), lerBytes: async () => jpeg(100),
+      });
+      expect(createBitmapMock).toHaveBeenCalledWith(arquivoEmPe, {
+        imageOrientation: 'from-image', resizeHeight: 1600, resizeQuality: 'high',
+      });
+
+      createBitmapMock.mockClear();
+      const arquivoPequeno = new Blob([jpegComTamanho(800, 600)], { type: 'image/jpeg' });
+      await comprimirFoto(arquivoPequeno, {
+        criarCanvas: canvasDeMentira, paraBlob: async () => ({ size: 100 }), lerBytes: async () => jpeg(100),
+      });
+      expect(createBitmapMock).toHaveBeenCalledWith(arquivoPequeno, { imageOrientation: 'from-image' });
+
+      // Se createImageBitmap e <img> falharem, pede resolucao menor
+      createBitmapMock.mockRejectedValue(new Error('OOM'));
+      URL.createObjectURL = () => 'blob:teste';
+      URL.revokeObjectURL = vi.fn();
+      globalThis.Image = class {
+        set src(_v) { Promise.resolve().then(() => this.onerror?.()); }
+      };
+      await expect(comprimirFoto(arquivoGrande, { criarCanvas: canvasDeMentira }))
+        .rejects.toThrow(/tire em resolução menor/i);
+    } finally {
+      globalThis.createImageBitmap = bitmapOriginal;
+      globalThis.Image = imgOriginal;
+      URL.createObjectURL = createOriginal;
+      URL.revokeObjectURL = revokeOriginal;
+    }
   });
 });
 
@@ -141,12 +219,32 @@ describe('fila de fotos', () => {
     expect(armazem.m.size).toBe(0);
   });
 
-  it('storage cheio: a fila segue na memoria e avisa', async () => {
-    const cheio = { getItem: () => null, setItem: () => { throw new Error('QuotaExceededError'); }, removeItem: () => {} };
-    const fila = novaFila(vi.fn().mockRejectedValue(new TypeError('x')), cheio);
-    await fila.adicionar({ osId: 's1', base64: 'A' }).envio;
-    expect(fila.doOs('s1')).toHaveLength(1);
+  it('storage cheio: apaga a chave antiga (lista velha nunca volta) e segue na memoria', async () => {
+    const m = new Map();
+    let encheu = false;
+    const armazem = {
+      getItem: (k) => (m.has(k) ? m.get(k) : null),
+      setItem: (k, v) => {
+        if (encheu) throw new Error('QuotaExceededError');
+        m.set(k, String(v));
+      },
+      removeItem: vi.fn((k) => m.delete(k)),
+    };
+    const fila = novaFila(vi.fn().mockRejectedValue(new TypeError('x')), armazem);
+    await fila.adicionar({ osId: 's1', base64: 'ANTIGA' }).envio;
+    expect(m.size).toBe(1);
+
+    // Storage enche ao adicionar a segunda foto: a chave velha e apagada.
+    encheu = true;
+    await fila.adicionar({ osId: 's1', base64: 'GRANDE' }).envio;
+    expect(fila.doOs('s1')).toHaveLength(2);
     expect(fila.soNaMemoria()).toBe(true);
+    expect(armazem.removeItem).toHaveBeenCalledWith('jme_os_fotos_fila');
+    expect(m.size).toBe(0);
+
+    // Recarregar nunca ressuscita a lista velha que estava salva antes.
+    const depois = novaFila(vi.fn(), armazem);
+    expect(depois.doOs('s1')).toEqual([]);
   });
 
   it('pendentesPorItem conta o que ainda nao chegou (recusada nao conta)', () => {

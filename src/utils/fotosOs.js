@@ -32,17 +32,103 @@ export function dimensoesAlvo(largura, altura, max = MAX_LADO_FOTO) {
   return { largura: Math.max(1, Math.round(w * escala)), altura: Math.max(1, Math.round(h * escala)) };
 }
 
-async function carregarImagem(arquivo) {
+/**
+ * Dimensoes (largura/altura brutas) lidas do cabecalho PNG ou JPEG sem
+ * decodificar os pixels na memoria (evita estourar RAM em fotos de 48+ MP).
+ */
+export function dimensoesDoCabecalho(bytes) {
+  const b = bytes instanceof Uint8Array ? bytes : null;
+  if (!b || b.length < 24) return null;
+  // PNG: assinatura (8) + tamanho (4) + IHDR (4) + largura (4) + altura (4)
+  if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47
+    && b[4] === 0x0d && b[5] === 0x0a && b[6] === 0x1a && b[7] === 0x0a
+    && b[12] === 0x49 && b[13] === 0x48 && b[14] === 0x44 && b[15] === 0x52) {
+    const largura = ((b[16] << 24) | (b[17] << 16) | (b[18] << 8) | b[19]) >>> 0;
+    const altura = ((b[20] << 24) | (b[21] << 16) | (b[22] << 8) | b[23]) >>> 0;
+    return largura > 0 && altura > 0 ? { largura, altura } : null;
+  }
+  // JPEG: SOI (FF D8), anda pelos marcadores ate um SOF (altura + largura)
+  if (b[0] === 0xff && b[1] === 0xd8) {
+    let i = 2;
+    while (i + 1 < b.length) {
+      if (b[i] !== 0xff) break;
+      while (i < b.length && b[i] === 0xff) i += 1;
+      if (i >= b.length) break;
+      const m = b[i++];
+      if (m === 0xd9 || m === 0xda) break; // EOI / SOS
+      if (m === 0x00 || m === 0x01 || (m >= 0xd0 && m <= 0xd8)) continue;
+      if (i + 1 >= b.length) break;
+      const len = (b[i] << 8) | b[i + 1];
+      if (len < 2 || i + len > b.length) break;
+      if ((m >= 0xc0 && m <= 0xc3) || (m >= 0xc5 && m <= 0xc7) || (m >= 0xc9 && m <= 0xcb) || (m >= 0xcd && m <= 0xcf)) {
+        if (len >= 7) {
+          const altura = (b[i + 3] << 8) | b[i + 4];
+          const largura = (b[i + 5] << 8) | b[i + 6];
+          if (largura > 0 && altura > 0) return { largura, altura };
+        }
+        break;
+      }
+      i += len;
+    }
+  }
+  return null;
+}
+
+const CABECALHO_MAX_BYTES = 256 * 1024;
+const ERRO_ABRIR_FOTO = 'Não consegui abrir esta foto. Tire em resolução menor.';
+
+function lerTrechoBytes(blob) {
+  if (typeof blob.arrayBuffer === 'function') return blob.arrayBuffer().then((b) => new Uint8Array(b));
+  if (typeof FileReader !== 'function') return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const r = new FileReader();
+    r.onload = () => resolve(r.result ? new Uint8Array(r.result) : null);
+    r.onerror = () => resolve(null);
+    r.readAsArrayBuffer(blob);
+  });
+}
+
+async function lerDimensoesArquivo(arquivo) {
+  try {
+    if (typeof arquivo?.slice !== 'function') return null;
+    const bytes = await lerTrechoBytes(arquivo.slice(0, CABECALHO_MAX_BYTES));
+    return dimensoesDoCabecalho(bytes);
+  } catch {
+    return null;
+  }
+}
+
+async function carregarImagem(arquivo, maxLado = MAX_LADO_FOTO) {
   if (typeof globalThis.createImageBitmap === 'function') {
+    const dim = await lerDimensoesArquivo(arquivo);
     // `from-image`: a foto em pe do celular fica em pe (EXIF).
-    try { return await globalThis.createImageBitmap(arquivo, { imageOrientation: 'from-image' }); } catch { /* cai no <img> */ }
+    // Passar so o lado maior reduz ja na decodificacao sem distorcer se o navegador divergir no EXIF.
+    const opcoes = { imageOrientation: 'from-image' };
+    if (dim && Math.max(dim.largura, dim.altura) > maxLado) {
+      if (dim.largura >= dim.altura) opcoes.resizeWidth = maxLado;
+      else opcoes.resizeHeight = maxLado;
+      opcoes.resizeQuality = 'high';
+    } else if (!dim && Number(arquivo?.size) > 1024 * 1024) {
+      opcoes.resizeWidth = maxLado;
+      opcoes.resizeQuality = 'high';
+    }
+    try { return await globalThis.createImageBitmap(arquivo, opcoes); } catch { /* tenta sem resize */ }
+    if (opcoes.resizeWidth || opcoes.resizeHeight) {
+      try { return await globalThis.createImageBitmap(arquivo, { imageOrientation: 'from-image' }); } catch { /* cai no <img> */ }
+    }
   }
   return new Promise((resolve, reject) => {
-    const url = URL.createObjectURL(arquivo);
-    const img = new globalThis.Image();
-    img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
-    img.onerror = () => { URL.revokeObjectURL(url); reject(new ErroFoto('Não consegui abrir esta foto. Tire outra.')); };
-    img.src = url;
+    let url = '';
+    try {
+      url = URL.createObjectURL(arquivo);
+      const img = new globalThis.Image();
+      img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new ErroFoto(ERRO_ABRIR_FOTO)); };
+      img.src = url;
+    } catch {
+      if (url) try { URL.revokeObjectURL(url); } catch { /* ignora */ }
+      reject(new ErroFoto(ERRO_ABRIR_FOTO));
+    }
   });
 }
 const blobDoCanvas = (canvas, qualidade) => new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', qualidade));
@@ -66,7 +152,7 @@ export async function comprimirFoto(arquivo, {
   if (!arquivo) throw new ErroFoto('Tire a foto de novo.');
   const tipo = String(arquivo.type || '').toLowerCase();
   if (tipo && !tipo.startsWith('image/')) throw new ErroFoto('Só foto (JPG ou PNG).');
-  const img = await carregar(arquivo);
+  const img = await carregar(arquivo, maxLado);
   const dim = dimensoesAlvo(img?.width || img?.naturalWidth, img?.height || img?.naturalHeight, maxLado);
   if (!dim) throw new ErroFoto('Não consegui ler o tamanho desta foto. Tire outra.');
   const canvas = criarCanvas();
@@ -155,6 +241,7 @@ export function corpoFoto(item) {
 export function criarFilaFotos({ enviar, armazem = globalThis.localStorage, gerarChave = () => novaChaveA5('foto'), agora = Date.now } = {}) {
   let itens = [];
   let naMemoria = false;
+  const emAndamento = new Map();
   const ouvintes = new Set();
   const avisar = (ev) => ouvintes.forEach((cb) => { try { cb(ev); } catch { /* um ouvinte nao derruba os outros */ } });
 
@@ -164,7 +251,9 @@ export function criarFilaFotos({ enviar, armazem = globalThis.localStorage, gera
       else armazem?.setItem(CHAVE_FILA, JSON.stringify(itens.map(({ estado, ...resto }) => ({ ...resto, estado: estado === 'enviando' ? 'esperando' : estado }))));
       naMemoria = false;
     } catch {
-      naMemoria = itens.length > 0; // nao coube (foto grande): fica so enquanto o painel estiver aberto
+      // Nao coube: apaga a chave antiga para uma fila velha nunca voltar apos recarregar.
+      try { armazem?.removeItem(CHAVE_FILA); } catch { /* segue so na memoria */ }
+      naMemoria = itens.length > 0;
     }
   };
 
@@ -179,25 +268,32 @@ export function criarFilaFotos({ enviar, armazem = globalThis.localStorage, gera
 
   const trocar = (id, mudar) => { itens = itens.map((x) => (x.id === id ? { ...x, ...mudar } : x)); };
 
-  async function processar(id) {
+  function processar(id) {
+    if (emAndamento.has(id)) return emAndamento.get(id);
     const item = itens.find((x) => x.id === id);
-    if (!item || item.estado === 'enviando' || item.estado === 'recusada') return;
+    if (!item || item.estado === 'enviando' || item.estado === 'recusada') return Promise.resolve();
     trocar(id, { estado: 'enviando', erro: null, tentativas: (item.tentativas || 0) + 1 });
     avisar({ tipo: 'mudou' });
-    try {
-      const resposta = await enviar(itens.find((x) => x.id === id));
-      const enviado = itens.find((x) => x.id === id) || item;
-      itens = itens.filter((x) => x.id !== id);
-      persistir();
-      avisar({ tipo: 'mudou' });
-      avisar({ tipo: 'enviada', item: enviado, resposta });
-    } catch (e) {
-      if (!itens.some((x) => x.id === id)) return; // descartada no meio
-      const f = classificarFalhaFoto(e);
-      trocar(id, { estado: f.tipo === 'recusada' ? 'recusada' : 'esperando', erro: f.texto, armazenamento: f.tipo === 'armazenamento' });
-      persistir();
-      avisar({ tipo: 'mudou' });
-    }
+    const p = (async () => {
+      try {
+        const resposta = await enviar(itens.find((x) => x.id === id));
+        const enviado = itens.find((x) => x.id === id) || item;
+        itens = itens.filter((x) => x.id !== id);
+        persistir();
+        avisar({ tipo: 'mudou' });
+        avisar({ tipo: 'enviada', item: enviado, resposta });
+      } catch (e) {
+        if (!itens.some((x) => x.id === id)) return; // descartada no meio
+        const f = classificarFalhaFoto(e);
+        trocar(id, { estado: f.tipo === 'recusada' ? 'recusada' : 'esperando', erro: f.texto, armazenamento: f.tipo === 'armazenamento' });
+        persistir();
+        avisar({ tipo: 'mudou' });
+      } finally {
+        emAndamento.delete(id);
+      }
+    })();
+    emAndamento.set(id, p);
+    return p;
   }
 
   return {
@@ -212,7 +308,11 @@ export function criarFilaFotos({ enviar, armazem = globalThis.localStorage, gera
     },
     tentar: (id) => processar(id),
     tentarTodas(osId) {
-      return Promise.all(itens.filter((x) => x.estado === 'esperando' && (!osId || x.osId === String(osId))).map((x) => processar(x.id)));
+      return Promise.all(
+        itens
+          .filter((x) => (x.estado === 'esperando' || x.estado === 'enviando') && (!osId || x.osId === String(osId)))
+          .map((x) => processar(x.id)),
+      );
     },
     descartar(id) {
       itens = itens.filter((x) => x.id !== id);
