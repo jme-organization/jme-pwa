@@ -6,6 +6,7 @@ import {
   montarAgenda, ordenarMinhas, pedeGps, pedeRelerOs, pedirLocalizacao, rotuloAgenda, somarDias, tecnicosConhecidos,
   textoConflitoOs, textoErroOs, urlListaOs, urlSondaOs, TRANSICOES_OS, STATUS_OS,
   conflitoJaFeito, esquecerPedidoGps, juntarConcluidas, precisaRevisar, recebidoEmTexto, textoDispensa,
+  corpoGerarAtalhoOs, duracaoQuedaOs, errosGerarAtalhoOs, textoRevisaoFotos,
 } from './os';
 import { descreverEvento } from './atendimento';
 
@@ -326,5 +327,46 @@ describe('fatia E3: checklist, fotos e revisao', () => {
     expect(textoDispensa({ itens: ['a'], causa: 'nao_configurado', motivo: 'sem bucket' }))
       .toBe('Concluída sem 1 foto obrigatória (armazenamento de fotos não configurado). Justificativa do técnico: sem bucket');
     expect(textoErroOs(erroHttp(409, { codigo: 'checklist_incompleto' }))).toMatch(/continua aqui/);
+  });
+});
+
+describe('fatia E4: ligacoes, job_rede, diagnostico, comodato e revisao de fotos', () => {
+  it('linha do tempo descreve job_rede, diagnostico, comodato, fotos_revisadas e concluida com recolhimento', () => {
+    expect(descreverEventoOs({ tipo: 'job_rede', acao: 'derrubar_sessao', job_id: 'j1', alvo: { login: 'ana' } }))
+      .toEqual({ titulo: 'Ação de rede: Derrubar sessão', texto: 'login ana · job j1', nota: false });
+    expect(descreverEventoOs({ tipo: 'job_rede', acao: 'reset_onu', job_id: 'j2', alvo: { serial: 'ZTEG1' } }))
+      .toEqual({ titulo: 'Ação de rede: Reiniciar ONU', texto: 'serial ZTEG1 · job j2', nota: false });
+    expect(descreverEventoOs({ tipo: 'diagnostico', online: false, texto: 'Faltou energia', causa: 'dying-gasp' }))
+      .toEqual({ titulo: 'Diagnóstico da ONU (Offline)', texto: 'Faltou energia · código: dying-gasp', nota: false });
+    expect(descreverEventoOs({ tipo: 'comodato', itens: [{ tipo: 'onu', serial: 'ZTEG1' }] }))
+      .toEqual({ titulo: 'Comodato registrado', texto: 'ONU · ZTEG1', nota: false });
+    expect(descreverEventoOs({ tipo: 'fotos_revisadas', texto: 'conferido pelo despacho' }))
+      .toEqual({ titulo: 'Marcou fotos como revisadas', texto: 'conferido pelo despacho', nota: false });
+    expect(descreverEventoOs({ tipo: 'concluida', recolhimento: { estado: 'concluido', comodato_devolvidos: ['c1'] } }).texto)
+      .toBe('Recolhimento concluído (1 equipamento devolvido)');
+  });
+
+  it('revisao de fotos: texto, acaoValeAinda, conflitoJaFeito e erros E4', () => {
+    expect(textoRevisaoFotos({ revisar: false, revisada_por: { nome: 'Ana' }, revisada_em: '2026-12-10T15:00:00Z', revisada_nota: 'ok' }))
+      .toMatch(/Revisada por Ana.*— ok$/);
+    expect(textoRevisaoFotos({ revisar: true })).toBeNull();
+    expect(acaoValeAinda({ fotos_dispensadas: { revisar: true } }, 'revisar_fotos')).toBe(true);
+    expect(acaoValeAinda({ fotos_dispensadas: { revisar: false } }, 'revisar_fotos')).toBe(false);
+    expect(conflitoJaFeito({ fotos_dispensadas: { revisar: false } }, 'revisar_fotos')).toBe(true);
+    expect(pedeRelerOs(erroHttp(409, { codigo: 'ja_revisada' }))).toBe(true);
+    expect(textoErroOs(erroHttp(409, { codigo: 'recolhimento_com_os' }))).toMatch(/OS de retirada/);
+    expect(textoErroOs(erroHttp(409, { codigo: 'recolhimento_fechado' }))).toMatch(/já foi fechado/);
+    expect(duracaoQuedaOs(45)).toBe('45 s');
+    expect(duracaoQuedaOs(180)).toBe('3 min');
+    expect(duracaoQuedaOs(5400)).toBe('1,5 h');
+    expect(duracaoQuedaOs(null)).toBeNull();
+  });
+
+  it('atalho E4 (instalacao/recolhimento): corpo e validacao sem motivo', () => {
+    expect(corpoGerarAtalhoOs({}, 'k1')).toEqual({ chave: 'k1' });
+    expect(corpoGerarAtalhoOs({ prioridade: 'alta', descricao: ' levar escada ', tecnico: 't1', agendar: true, data: '2026-12-20', janela: 'horario', hora: '10:30' }, 'k2'))
+      .toEqual({ chave: 'k2', prioridade: 'alta', descricao: 'levar escada', tecnico_id: 't1', auxiliares: [], data: '2026-12-20', janela: 'horario', hora: '10:30' });
+    expect(errosGerarAtalhoOs({ agendar: false })).toEqual({});
+    expect(errosGerarAtalhoOs({ agendar: true, data: '2026-12-20', janela: 'manha', tecnico: '' }, { hoje: '2026-12-10' }).tecnico).toBeTruthy();
   });
 });

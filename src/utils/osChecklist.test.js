@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
-  apagarRascunhoChecklist, corpoConcluir, errosConcluir, faltandoLocal, gravarRascunhoChecklist, itensChecklistParaSalvar, lerNumero,
-  lerRascunhoChecklist, linhasRespostas, opcoesDoTexto, problemaChecklist, respostasParaEnviar, textoFaltando, valorParaEnviar,
+  apagarRascunhoChecklist, comodatoParaEnviar, corpoConcluir, errosComodatoConcluir, errosConcluir, faltandoLocal, gravarRascunhoChecklist,
+  itensChecklistParaSalvar, lerNumero, lerRascunhoChecklist, linhasRespostas, motivoAceitaComodato, opcoesDoTexto, problemaChecklist,
+  respostasParaEnviar, textoFaltando, valorParaEnviar,
 } from './osChecklist';
 
 const ITENS = [
@@ -22,7 +23,9 @@ describe('rascunho do checklist no aparelho', () => {
   it('grava, le e apaga por OS; rascunho vazio nao ocupa lugar', () => {
     const a = armazemDeMentira();
     gravarRascunhoChecklist('s1', { respostas: { serial: 'ZTE1', rx: '' }, recebido: 'Maria' }, a);
-    expect(lerRascunhoChecklist('s1', a)).toEqual({ respostas: { serial: 'ZTE1' }, recebido: 'Maria', parentesco: '', justificativa: '' });
+    expect(lerRascunhoChecklist('s1', a)).toEqual({
+      respostas: { serial: 'ZTE1' }, recebido: 'Maria', parentesco: '', justificativa: '', comodato: [], comodatoDevolvido: false,
+    });
     expect(lerRascunhoChecklist('s2', a).respostas).toEqual({});
     gravarRascunhoChecklist('s1', { respostas: {} }, a);
     expect(a.m.size).toBe(0);
@@ -123,5 +126,50 @@ describe('cadastro de checklists', () => {
     expect(problemaChecklist([{ id: 'c', nome: 'C', tipo: 'opcao', opcoes: [{ id: 'x', nome: 'X' }] }])).toMatch(/2 a 20/);
     expect(problemaChecklist([{ id: 'c', nome: ' ', tipo: 'texto' }])).toMatch(/nome/);
     expect(problemaChecklist(Array.from({ length: 31 }, (_, i) => ({ id: `i${i}`, nome: 'x', tipo: 'texto' })))).toMatch(/30/);
+  });
+});
+
+describe('fatia E4: comodato e devolucao no concluir', () => {
+  it('motivoAceitaComodato so instalacao e troca_equipamento', () => {
+    expect(motivoAceitaComodato('instalacao')).toBe(true);
+    expect(motivoAceitaComodato('troca_equipamento')).toBe(true);
+    expect(motivoAceitaComodato('reparo')).toBe(false);
+    expect(motivoAceitaComodato('recolhimento')).toBe(false);
+  });
+
+  it('valida comodato preenchido (ignora linha vazia, barra repetido) e monta corpoConcluir', () => {
+    expect(errosComodatoConcluir([{ tipo: 'onu', serial: '', mac: '', modelo: '', observacao: '' }])).toEqual({});
+    expect(errosComodatoConcluir([{ tipo: 'onu', modelo: 'F660', serial: '', mac: '' }])['comodato.0.serial']).toMatch(/Serial ou MAC/);
+    expect(errosComodatoConcluir([
+      { tipo: 'onu', serial: 'zteg1234' },
+      { tipo: 'onu', serial: 'ZTEG1234' },
+    ])['comodato.1.serial']).toMatch(/repetido/);
+    expect(comodatoParaEnviar([
+      { tipo: 'onu', serial: ' zteg 1234 ', modelo: ' F660 ' },
+      { tipo: 'roteador', serial: '', mac: '' },
+    ])).toEqual([{ tipo: 'onu', modelo: 'F660', serial: 'ZTEG1234' }]);
+
+    const cInst = corpoConcluir({
+      rascunho: { respostas: {}, recebido: '', parentesco: '', justificativa: '', comodato: [{ tipo: 'onu', serial: 'ZTEG1234' }], comodatoDevolvido: true },
+      aceitaComodato: true,
+      temRecolhimentoComodato: false,
+    });
+    expect(cInst).toEqual({ comodato: [{ tipo: 'onu', serial: 'ZTEG1234' }] });
+
+    const cRec = corpoConcluir({
+      rascunho: { respostas: {}, recebido: '', parentesco: '', justificativa: '', comodato: [{ tipo: 'onu', serial: 'ZTEG1234' }], comodatoDevolvido: true },
+      aceitaComodato: false,
+      temRecolhimentoComodato: true,
+    });
+    expect(cRec).toEqual({ comodato_devolvido: true });
+  });
+
+  it('rascunho guarda comodato e comodatoDevolvido no aparelho', () => {
+    const a = armazemDeMentira();
+    gravarRascunhoChecklist('s2', { comodato: [{ tipo: 'onu', serial: 'ZTEG9' }], comodatoDevolvido: true }, a);
+    expect(lerRascunhoChecklist('s2', a)).toMatchObject({
+      comodato: [{ tipo: 'onu', serial: 'ZTEG9', modelo: '', mac: '', observacao: '' }],
+      comodatoDevolvido: true,
+    });
   });
 });

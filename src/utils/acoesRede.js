@@ -7,12 +7,12 @@
 
 /** As acoes na ordem em que aparecem (da mais leve para a mais pesada). */
 export const ACOES = [
-  { id: 'derrubar', rotulo: 'Derrubar sessão', tom: 'reversivel', peso: 'leve' },
-  { id: 'reset', rotulo: 'Reiniciar ONU', tom: 'reversivel', peso: 'leve' },
-  { id: 'mac', rotulo: 'Trocar ou limpar MAC', tom: 'reversivel', peso: 'pesada' },
-  { id: 'senha', rotulo: 'Ver senha PPPoE', tom: 'neutro', peso: 'leitura' },
-  { id: 'autorizar', rotulo: 'Autorizar ONU', tom: 'neutro', peso: 'pesada' },
-  { id: 'desautorizar', rotulo: 'Desautorizar ONU', tom: 'definitivo', peso: 'pesada' },
+  { id: 'derrubar', perm: 'rede.derrubar_sessao', rotulo: 'Derrubar sessão', tom: 'reversivel', peso: 'leve' },
+  { id: 'reset', perm: 'rede.reset_onu', rotulo: 'Reiniciar ONU', tom: 'reversivel', peso: 'leve' },
+  { id: 'mac', perm: 'rede.trocar_mac', rotulo: 'Trocar ou limpar MAC', tom: 'reversivel', peso: 'pesada' },
+  { id: 'senha', perm: 'senha_pppoe.ver', rotulo: 'Ver senha PPPoE', tom: 'neutro', peso: 'leitura' },
+  { id: 'autorizar', perm: 'rede.autorizar_onu', rotulo: 'Autorizar ONU', tom: 'neutro', peso: 'pesada' },
+  { id: 'desautorizar', perm: 'rede.desautorizar_onu', rotulo: 'Desautorizar ONU', tom: 'definitivo', peso: 'pesada' },
 ];
 
 // `nao` por trava do sistema: o botao some e o bloco diz o porque UMA vez.
@@ -36,19 +36,28 @@ export function fmtEspera(s) {
 
 /**
  * O que desenhar a partir de `acoes` da previa.
- * Devolve { botoes: [{ id, rotulo, tom, peso, pedir, desabilitado, aviso }], avisos: [texto] }.
+ * `exigeOs`: permissoes do `GET /api/rede/servico/:id` que exigem abrir pela OS
+ * (fatia E4, `REDE_EXIGE_OS=true`). Com `osId` preenchido (ja estamos na OS),
+ * funcionam normalmente; fora da OS (ficha), o botao fica travado avisando
+ * "abra pela OS".
+ * Devolve { botoes: [{ id, perm, rotulo, tom, peso, pedir, desabilitado, exigeOs, aviso }], avisos: [texto] }.
  */
-export function planoDeBotoes(acoes) {
+export function planoDeBotoes(acoes, { exigeOs = [], osId = null } = {}) {
   const botoes = [];
   const avisos = new Set();
   if (!acoes || typeof acoes !== 'object') return { botoes, avisos: [] };
+  const exige = !osId && Array.isArray(exigeOs) ? new Set(exigeOs) : null;
   for (const def of ACOES) {
     const a = acoes[def.id];
     if (!a || typeof a !== 'object') continue;
     if (a.estado === 'pode' || a.estado === 'pedir') {
-      botoes.push({ ...def, pedir: a.estado === 'pedir', desabilitado: false, aviso: null });
+      if (exige && exige.has(def.perm)) {
+        botoes.push({ ...def, pedir: false, desabilitado: true, exigeOs: true, aviso: 'Só dentro de uma OS do cliente: abra pela OS.' });
+      } else {
+        botoes.push({ ...def, pedir: a.estado === 'pedir', desabilitado: false, exigeOs: false, aviso: null });
+      }
     } else if (a.estado === 'nao' && a.motivo === 'cedo_demais') {
-      botoes.push({ ...def, pedir: false, desabilitado: true, aviso: `Feito agora há pouco. Espere ${fmtEspera(a.esperaS)}.` });
+      botoes.push({ ...def, pedir: false, desabilitado: true, exigeOs: false, aviso: `Feito agora há pouco. Espere ${fmtEspera(a.esperaS)}.` });
     } else if (a.estado === 'nao' && TRAVAS[a.motivo]) {
       avisos.add(TRAVAS[a.motivo]);
     }
@@ -149,6 +158,13 @@ const ERROS = {
   servico_nao_encontrado: 'O SGP não devolveu este serviço neste contrato.',
   senha_indisponivel: 'O SGP não devolveu a senha deste serviço.',
   chave_reutilizada: 'O pedido mudou desde o último toque, então o painel gerou uma confirmação nova. Confira os dados e toque de novo.',
+  // fatia E4: vinculo com OS
+  exige_os: 'Esta ação só funciona de dentro de uma OS do cliente: abra pela OS.',
+  os_nao_encontrada: 'Esta OS não foi encontrada ou está fora do seu acesso.',
+  os_fechada: 'OS concluída ou cancelada não dispara ação de rede.',
+  contrato_sem_sgp: 'O contrato desta OS ainda não tem cadastro no SGP.',
+  os_de_outro_contrato: 'Esta OS é de outro contrato: a ação tem que ser no cliente da OS.',
+  login_de_outro_contrato: 'Este login PPPoE não pertence ao contrato desta OS.',
   ...TRAVAS,
 };
 

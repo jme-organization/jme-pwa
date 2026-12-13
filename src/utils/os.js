@@ -11,6 +11,7 @@
 // (`.badge-cmd--devolvido`) nos finais; atrasada pinta a faixa de 3px da lista
 // (`.cli-st--cancelado`) e o texto diz sempre.
 import { SEM_DADO, fmtQuando, textoErroAtd } from './atendimento';
+import { textoItemComodato } from './cadastroA5';
 
 export const STATUS_OS = ['aberta', 'agendada', 'a_caminho', 'em_execucao', 'pendente', 'concluida', 'cancelada'];
 export const FINAIS_OS = ['concluida', 'cancelada'];
@@ -320,6 +321,27 @@ export function corpoGerarOs(f, chave) {
   return corpo;
 }
 
+/** Corpo dos atalhos E4 (POST /recolhimentos/:id/os ou /contratos/:id/instalacao): sem `motivo`. */
+export function corpoGerarAtalhoOs(f, chave) {
+  const corpo = {};
+  if (chave) corpo.chave = chave;
+  if (f?.prioridade) corpo.prioridade = f.prioridade;
+  const desc = String(f?.descricao || '').trim();
+  if (desc) corpo.descricao = desc;
+  if (f?.tecnico) Object.assign(corpo, corpoEquipe({ tecnico: f.tecnico, auxiliares: f.auxiliares }));
+  if (f?.agendar) {
+    corpo.data = f.data;
+    corpo.janela = f.janela;
+    if (f.janela === 'horario') corpo.hora = f.hora;
+  }
+  return corpo;
+}
+
+/** Erros dos atalhos E4 (so valida agenda quando marcada). */
+export function errosGerarAtalhoOs(f, { hoje = hojeBrt() } = {}) {
+  return f?.agendar ? errosAgenda(f, { hoje, exigeTecnico: true }) : {};
+}
+
 /** Erros do formulario de gerar OS antes de mandar. */
 export function errosGerarOs(f, { hoje = hojeBrt() } = {}) {
   const e = {};
@@ -446,6 +468,25 @@ export function clienteDaOs(os) {
 /** Link da OS na lista (status "todas": a fechada tambem abre). */
 export const linkOs = (id) => `/painel/os?status=todas&os=${encodeURIComponent(id)}`;
 
+const ROTULO_ACAO_REDE = {
+  derrubar_sessao: 'Derrubar sessão',
+  trocar_mac: 'Trocar MAC',
+  limpar_mac: 'Limpar MAC',
+  reset_onu: 'Reiniciar ONU',
+  desautorizar: 'Desautorizar ONU',
+  autorizar_onu: 'Autorizar ONU',
+};
+export const rotuloAcaoRedeOs = (a) => ROTULO_ACAO_REDE[a] || (a ? String(a) : 'Ação de rede');
+
+/** Duracao em segundos -> "45 s" | "20 min" | "2.5 h". */
+export function duracaoQuedaOs(s) {
+  if (s === null || s === undefined || !Number.isFinite(Number(s))) return null;
+  const n = Math.max(0, Number(s));
+  if (n < 60) return `${Math.round(n)} s`;
+  if (n < 3600) return `${Math.round(n / 60)} min`;
+  return `${(n / 3600).toFixed(1).replace('.', ',')} h`;
+}
+
 /** Evento da linha do tempo -> { titulo, texto, nota }. */
 export function descreverEventoOs(ev) {
   const e = ev || {};
@@ -462,16 +503,39 @@ export function descreverEventoOs(ev) {
     case 'checkin': return { titulo: 'Chegou (check-in)', texto: e.sem_gps ? 'Sem localização' : null, nota: false };
     case 'pendente': return { titulo: `Pendente: ${rotuloPendencia(e.motivo)}`, texto: e.texto || null, nota: false };
     case 'concluida': {
+      const dev = Array.isArray(e.recolhimento?.comodato_devolvidos) ? e.recolhimento.comodato_devolvidos.length : 0;
       const partes = [
         e.texto ? `Serviço: ${e.texto}` : null,
         recebidoEmTexto(e.recebido_por) ? `Recebido por: ${recebidoEmTexto(e.recebido_por)}` : null,
         Array.isArray(e.fotos_dispensadas) && e.fotos_dispensadas.length ? `Sem ${e.fotos_dispensadas.length === 1 ? '1 foto obrigatória' : `${e.fotos_dispensadas.length} fotos obrigatórias`} (armazenamento fora do ar)` : null,
+        e.recolhimento?.estado === 'concluido'
+          ? `Recolhimento concluído${dev ? ` (${dev === 1 ? '1 equipamento devolvido' : `${dev} equipamentos devolvidos`})` : ''}`
+          : null,
       ].filter(Boolean);
       return { titulo: 'Concluiu', texto: partes.length ? partes.join(' · ') : null, nota: false };
     }
     case 'checklist': return { titulo: 'Preencheu o checklist', texto: null, nota: false };
     case 'foto': return { titulo: 'Enviou uma foto', texto: e.texto || null, nota: false };
     case 'foto_removida': return { titulo: 'Tirou uma foto', texto: e.texto ? `Motivo: ${e.texto}` : null, nota: false };
+    case 'fotos_revisadas': return { titulo: 'Marcou fotos como revisadas', texto: e.texto || null, nota: false };
+    case 'diagnostico': {
+      const estado = e.online === true ? 'Online' : e.online === false ? 'Offline' : null;
+      const partes = [e.texto || null, e.causa ? `código: ${e.causa}` : null].filter(Boolean);
+      return { titulo: estado ? `Diagnóstico da ONU (${estado})` : 'Diagnóstico da ONU', texto: partes.length ? partes.join(' · ') : null, nota: false };
+    }
+    case 'comodato': {
+      const itens = (Array.isArray(e.itens) ? e.itens : []).map((i) => textoItemComodato(i)).filter(Boolean);
+      return { titulo: 'Comodato registrado', texto: itens.length ? itens.join(', ') : null, nota: false };
+    }
+    case 'job_rede': {
+      const alvo = e.alvo && typeof e.alvo === 'object' ? e.alvo : {};
+      const partes = [
+        alvo.login ? `login ${alvo.login}` : null,
+        alvo.serial ? `serial ${alvo.serial}` : null,
+        e.job_id ? `job ${e.job_id}` : null,
+      ].filter(Boolean);
+      return { titulo: `Ação de rede: ${rotuloAcaoRedeOs(e.acao)}`, texto: partes.length ? partes.join(' · ') : null, nota: false };
+    }
     case 'cancelada': return { titulo: 'Cancelou', texto: e.texto ? `Motivo: ${e.texto}` : null, nota: false };
     case 'comentario': return { titulo: 'Comentário', texto: e.texto || null, nota: false };
     case 'nota_interna': return { titulo: 'Nota interna (depois de fechada)', texto: e.texto || null, nota: true };
@@ -502,6 +566,17 @@ export function textoDispensa(fd) {
   const quantas = n === 1 ? '1 foto obrigatória' : `${n || 'as'} fotos obrigatórias`;
   const causa = fd.causa === 'nao_configurado' ? 'armazenamento de fotos não configurado' : 'armazenamento de fotos falhou na visita';
   return `Concluída sem ${quantas} (${causa}).${fd.motivo ? ` Justificativa do técnico: ${fd.motivo}` : ''}`;
+}
+
+/** "Revisada por Ana em 10/12 15:00 — conferido." */
+export function textoRevisaoFotos(fd) {
+  if (!fd || fd.revisar !== false) return null;
+  const partes = [
+    fd.revisada_por?.nome ? `por ${fd.revisada_por.nome}` : null,
+    fd.revisada_em ? `em ${fmtQuando(fd.revisada_em)}` : null,
+  ].filter(Boolean);
+  const cab = partes.length ? `Revisada ${partes.join(' ')}` : 'Revisada';
+  return fd.revisada_nota ? `${cab} — ${fd.revisada_nota}` : `${cab}.`;
 }
 
 /** "Check-in 07/12 14:30 (sem localização)". */
@@ -555,6 +630,19 @@ const FRASES = {
   arquivo_incompleto: 'A foto chegou cortada. Envie de novo.',
   armazenamento_indisponivel: 'O armazenamento de fotos está fora do ar.',
   armazenamento_falhou: 'O armazenamento de fotos falhou. Tente de novo.',
+  // fatia E4
+  sem_fotos_dispensadas: 'Esta OS não teve fotos dispensadas.',
+  ja_revisada: 'As fotos dispensadas desta OS já foram revisadas.',
+  nota_invalida: 'Nota inválida (até 500 letras).',
+  comodato_fora_do_motivo: 'Equipamento em comodato no concluir só vale para instalação ou troca de equipamento.',
+  comodato_invalido: 'Confira os dados do equipamento em comodato (tipo, serial ou MAC, sem repetir).',
+  sem_recolhimento: 'Devolver comodato por aqui só vale em OS gerada de um recolhimento.',
+  comodato_devolvido_invalido: 'Escolha corretamente os equipamentos devolvidos.',
+  comodato_de_outro_recolhimento: 'Um dos equipamentos escolhidos não pertence a este recolhimento.',
+  recolhimento_fechado: 'Este recolhimento já foi fechado: não dá para devolver comodato por aqui (devolva na ficha do contrato).',
+  recolhimento_com_os: 'Este recolhimento já tem OS de retirada em aberto.',
+  instalacao_ja_aberta: 'Este contrato já tem OS de instalação em aberto.',
+  contrato_sem_instalacao: 'Este contrato não recebe instalação no status atual.',
 };
 
 /** Frase para a pessoa a partir do erro do `api` (status + corpo.codigo). */
@@ -565,7 +653,7 @@ export function textoErroOs(err) {
 }
 
 /** 409 que pede reler a OS antes de qualquer outra coisa. */
-export const pedeRelerOs = (err) => err?.status === 409 && ['versao', 'transicao_invalida', 'os_fechada', 'os_em_campo'].includes(err?.corpo?.codigo);
+export const pedeRelerOs = (err) => err?.status === 409 && ['versao', 'transicao_invalida', 'os_fechada', 'os_em_campo', 'ja_revisada'].includes(err?.corpo?.codigo);
 
 /**
  * Conflito numa folha (o texto digitado fica): a frase diz o que mudou e se a
@@ -589,10 +677,14 @@ const STATUS_DA_ACAO = { a_caminho: 'a_caminho', checkin: 'em_execucao', conclui
  * anterior gravou e a resposta se perdeu, ou outra pessoa fez o mesmo): e
  * sucesso, nao conflito.
  */
-export const conflitoJaFeito = (atual, acao) => Boolean(atual?.status && STATUS_DA_ACAO[acao] && atual.status === STATUS_DA_ACAO[acao]);
+export const conflitoJaFeito = (atual, acao) => {
+  if (acao === 'revisar_fotos') return Boolean(atual?.fotos_dispensadas && atual.fotos_dispensadas.revisar === false);
+  return Boolean(atual?.status && STATUS_DA_ACAO[acao] && atual.status === STATUS_DA_ACAO[acao]);
+};
 
 /** A acao da folha ainda vale para a OS neste status? */
 export function acaoValeAinda(os, acao) {
+  if (acao === 'revisar_fotos') return precisaRevisar(os);
   if (['a_caminho', 'checkin', 'concluir', 'pendente'].includes(acao)) return acoesExecucao(os).includes(acao);
   if (acao === 'agendar' || acao === 'reagendar') return acoesDespacho(os).some((a) => a === 'agendar' || a === 'reagendar');
   if (acao === 'atribuir' || acao === 'cancelar') return acoesDespacho(os).includes(acao);
